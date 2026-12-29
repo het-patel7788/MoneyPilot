@@ -1,5 +1,18 @@
 const mongoose = require('mongoose');
 
+const ExitMetaSchema = new mongoose.Schema(
+  {
+    label: { type: String, default: 'Strategy Exit' },
+    assetName: { type: String, default: '' },
+    principal: { type: Number, default: 0 },
+    totalValue: { type: Number, default: 0 },
+    withdrawAmount: { type: Number, default: 0 },
+    remainingAmount: { type: Number, default: 0 },
+    isWriteOff: { type: Boolean, default: false }
+  },
+  { _id: false }
+);
+
 const HistorySnapshotSchema = new mongoose.Schema(
   {
     eventType: {
@@ -26,6 +39,10 @@ const HistorySnapshotSchema = new mongoose.Schema(
     exitOutcome: {
       type: String,
       enum: ['profit', 'loss', 'neutral', null],
+      default: null
+    },
+    exitMeta: {
+      type: ExitMetaSchema,
       default: null
     },
     status: {
@@ -84,6 +101,10 @@ const TransactionSchema = new mongoose.Schema({
   exitOutcome: {
     type: String,
     enum: ['profit', 'loss', 'neutral', null],
+    default: null
+  },
+  exitMeta: {
+    type: ExitMetaSchema,
     default: null
   },
   currentValue: {

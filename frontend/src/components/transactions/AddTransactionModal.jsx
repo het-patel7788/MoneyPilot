@@ -1,12 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom';
 import { useAuth } from "@clerk/clerk-react";
 import { useNavigate } from "react-router-dom";
 import useAxios from '../../api/axios';
 import axios from 'axios'; // Regular axios for external APIs (Cloudinary)
-import { X, TrendingUp, TrendingDown, PiggyBank, Calendar, Tag, FileText, Wallet, Paperclip, Loader, CheckCircle } from 'lucide-react';
+import {
+  X,
+  TrendingUp,
+  TrendingDown,
+  PiggyBank,
+  Calendar,
+  Tag,
+  FileText,
+  Wallet,
+  Paperclip,
+  Loader,
+  CheckCircle,
+  Lock
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { roundMoney, toLocalDateInput, localDateInputToISO } from '../../utils/ledgerHelpers';
+import { useCurrency } from '../../context/CurrencyContext';
+import { useWallets } from '../../context/WalletContext';
 
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -14,8 +29,16 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
   const { isSignedIn } = useAuth();
   const navigate = useNavigate();
   const securedAxios = useAxios(); // For internal API calls
+  const { currencyConfig } = useCurrency();
+  const { wallets } = useWallets();
 
   const isEditingExisting = Boolean(editData && editData._id);
+  const isOverviewMode = (activeWallet || 'home').toLowerCase() === 'home';
+
+  const selectableWallets = useMemo(
+    () => wallets.filter((w) => w.id !== 'home'),
+    [wallets]
+  );
 
   const [type, setType] = useState('expense');
   const [amount, setAmount] = useState('');
@@ -23,11 +46,13 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
   const [date, setDate] = useState(() => toLocalDateInput());
   const [initialEditDate, setInitialEditDate] = useState('');
   const [category, setCategory] = useState('');
+  const [selectedWallet, setSelectedWallet] = useState('personal');
 
   const [deductFromWallet, setDeductFromWallet] = useState(false);
   const [imageFile, setImageFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [receiptRemoved, setReceiptRemoved] = useState(false);
+  const [guestReceiptNotice, setGuestReceiptNotice] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -37,7 +62,16 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
     if (isOpen) {
       setImageFile(null);
       setReceiptRemoved(false);
+      setGuestReceiptNotice(false);
       setError('');
+
+      const rawTarget = (editData?.wallet || activeWallet || 'personal').toLowerCase();
+      const resolvedInitialWallet =
+        rawTarget === 'home' || rawTarget === 'all' || rawTarget === 'overview'
+          ? 'personal'
+          : rawTarget;
+      setSelectedWallet(resolvedInitialWallet);
+
       if (editData) {
         setType(editData.type || 'expense');
         setAmount(editData.amount ? String(Math.abs(editData.amount)) : '');
@@ -62,7 +96,7 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
       setLoading(false);
       setUploading(false);
     }
-  }, [isOpen, editData]);
+  }, [isOpen, editData, activeWallet]);
 
   // Close on Escape key
   useEffect(() => {
@@ -92,6 +126,8 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
   };
   const currentMode = modes[type] || modes.expense;
 
+  const selectedWalletObj = selectableWallets.find((w) => w.id === selectedWallet);
+
   const handleFileSelect = (e) => {
     const file = e.target.files[0];
     e.target.value = '';
@@ -115,6 +151,24 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
     setImageFile(null);
     setPreview(null);
     setReceiptRemoved(true);
+  };
+
+  const handleGuestSignInRedirect = () => {
+    const parsedAmount = parseFloat(amount);
+    if ((Number.isFinite(parsedAmount) && parsedAmount > 0) || description.trim()) {
+      const pendingData = {
+        amount: Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : '',
+        text: description,
+        type,
+        category,
+        date,
+        deductFromWallet,
+        wallet: selectedWallet
+      };
+      localStorage.setItem('pendingTransaction', JSON.stringify(pendingData));
+    }
+    onClose();
+    navigate('/sign-in');
   };
 
   const uploadImage = async () => {
@@ -163,7 +217,7 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
         category: category,
         date: date,
         deductFromWallet: deductFromWallet,
-        wallet: activeWallet
+        wallet: selectedWallet
       };
       localStorage.setItem('pendingTransaction', JSON.stringify(pendingData));
 
@@ -188,8 +242,11 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
       }
 
       // Wallet Resolution
-      const resolvedWallet = (editData && editData.wallet) ? editData.wallet : activeWallet;
-      const targetWallet = resolvedWallet === 'home' ? 'personal' : resolvedWallet;
+      const resolvedWallet = (editData && editData.wallet) ? editData.wallet : selectedWallet;
+      const targetWallet =
+        !resolvedWallet || resolvedWallet === 'home' || resolvedWallet === 'all' || resolvedWallet === 'overview'
+          ? 'personal'
+          : resolvedWallet;
 
       let finalAmount = roundMoney(Math.abs(parsedAmount));
       if (type === 'expense') finalAmount = -finalAmount;
@@ -256,7 +313,13 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
           </button>
 
           <div className="p-4 text-center border-b border-white/5">
-            <h2 className="text-white font-bold">{isEditingExisting ? 'Edit Transaction' : 'New Transaction'}</h2>
+            <h2 className="text-white font-bold">
+              {isEditingExisting
+                ? 'Edit Transaction'
+                : isOverviewMode
+                  ? 'Quick Add Transaction'
+                  : 'New Transaction'}
+            </h2>
           </div>
 
           <div className="flex border-b border-white/10">
@@ -290,17 +353,51 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
             })}
           </div>
 
-          <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4 md:space-y-6">
+          <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4 md:space-y-5">
             {error && (
               <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs">
                 {error}
               </div>
             )}
 
+            {/* DESTINATION WALLET BANNER (Top of Quick Add from Home) */}
+            {isOverviewMode && !isEditingExisting && selectableWallets.length > 0 && (
+              <div className="p-3 rounded-xl bg-teal-500/10 border border-teal-500/25 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-teal-300 flex items-center gap-1.5">
+                    <Wallet size={13} /> Saving To Wallet
+                  </label>
+                  {selectedWallet === 'personal' && (
+                    <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-teal-500/20 border border-teal-400/30 text-teal-200">
+                      Default
+                    </span>
+                  )}
+                </div>
+
+                <select
+                  value={selectedWallet}
+                  onChange={(e) => setSelectedWallet(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-slate-900/90 border border-white/10 text-sm font-semibold text-white outline-none focus:border-teal-400 cursor-pointer [&>option]:bg-slate-900 [&>option]:text-white"
+                >
+                  {selectableWallets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.label}{w.id === 'personal' ? ' (Default)' : ''}
+                    </option>
+                  ))}
+                </select>
+
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  {selectedWallet === 'personal'
+                    ? 'Quick Add saves to Personal unless you pick another wallet above.'
+                    : `Saving directly to your ${selectedWalletObj?.label || selectedWallet} wallet.`}
+                </p>
+              </div>
+            )}
+
             <div className="space-y-2">
-              <label className="text-xs font-medium text-slate-400 uppercase tracking-wider">Amount</label>
+              <label className="text-xs font-medium text-slate-400 uppercase tracking-wider">Amount ({currencyConfig.code})</label>
               <div className={`relative flex items-center p-4 rounded-xl border ${currentMode.bg} ${currentMode.border}`}>
-                <span className={`text-2xl font-bold mr-2 ${currentMode.color}`}>$</span>
+                <span className={`text-2xl font-bold mr-2 shrink-0 ${currentMode.color}`}>{currencyConfig.shortSymbol}</span>
                 <input
                   type="number"
                   step="0.01"
@@ -312,33 +409,65 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
                   className="w-full bg-transparent text-3xl font-bold text-white placeholder-white/20 outline-none"
                 />
 
-                {/* IMAGE UPLOAD BUTTON */}
+                {/* IMAGE UPLOAD BUTTON (Guests see sign-in prompt instead of file picker) */}
                 <div className="shrink-0 ml-2 relative">
-                  <label className={`cursor-pointer flex items-center justify-center w-10 h-10 rounded-full transition-all ${preview ? 'bg-white/10 text-emerald-400 ring-2 ring-emerald-500/50' : 'bg-black/20 text-slate-400 hover:bg-black/40 hover:text-white'}`}>
-                    <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleFileSelect} />
-                    {preview ? (
-                      <div className="relative w-full h-full rounded-full overflow-hidden">
-                        <img src={preview} alt="Receipt" className="w-full h-full object-cover opacity-80 hover:opacity-100" />
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                          <CheckCircle size={16} className="text-emerald-400 drop-shadow-md" />
-                        </div>
-                      </div>
-                    ) : (
-                      <Paperclip size={20} />
-                    )}
-                  </label>
-                  {preview && !loading && !uploading && (
+                  {isSignedIn ? (
+                    <>
+                      <label className={`cursor-pointer flex items-center justify-center w-10 h-10 rounded-full transition-all ${preview ? 'bg-white/10 text-emerald-400 ring-2 ring-emerald-500/50' : 'bg-black/20 text-slate-400 hover:bg-black/40 hover:text-white'}`}>
+                        <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleFileSelect} />
+                        {preview ? (
+                          <div className="relative w-full h-full rounded-full overflow-hidden">
+                            <img src={preview} alt="Receipt" className="w-full h-full object-cover opacity-80 hover:opacity-100" />
+                            <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                              <CheckCircle size={16} className="text-emerald-400 drop-shadow-md" />
+                            </div>
+                          </div>
+                        ) : (
+                          <Paperclip size={20} />
+                        )}
+                      </label>
+                      {preview && !loading && !uploading && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveReceipt}
+                          title="Remove receipt"
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-900 border border-white/20 text-slate-300 hover:text-rose-400 flex items-center justify-center"
+                        >
+                          <X size={12} />
+                        </button>
+                      )}
+                    </>
+                  ) : (
                     <button
                       type="button"
-                      onClick={handleRemoveReceipt}
-                      title="Remove receipt"
-                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-900 border border-white/20 text-slate-300 hover:text-rose-400 flex items-center justify-center"
+                      onClick={() => setGuestReceiptNotice(true)}
+                      title="Sign in to attach receipts"
+                      className="relative flex items-center justify-center w-10 h-10 rounded-full bg-black/20 text-slate-400 hover:bg-black/40 hover:text-amber-300 transition-all"
                     >
-                      <X size={12} />
+                      <Paperclip size={19} />
+                      <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-slate-900 border border-amber-500/40 text-amber-400 flex items-center justify-center">
+                        <Lock size={9} />
+                      </span>
                     </button>
                   )}
                 </div>
               </div>
+
+              {/* GUEST RECEIPT SIGN-IN NOTICE */}
+              {!isSignedIn && guestReceiptNotice && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3">
+                  <p className="text-xs text-amber-200">
+                    Please sign in to attach receipts.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleGuestSignInRedirect}
+                    className="shrink-0 px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-colors"
+                  >
+                    Sign In
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* INVESTMENT TOGGLE (Shown on creation only) */}

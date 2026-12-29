@@ -1,7 +1,9 @@
 const normalizeWallet = (wallet) => {
   if (typeof wallet !== 'string') return 'personal';
   const cleaned = wallet.trim().toLowerCase();
-  if (!cleaned || cleaned === 'home') return 'personal';
+  if (!cleaned || cleaned === 'home' || cleaned === 'all' || cleaned === 'overview') {
+    return 'personal';
+  }
   return cleaned;
 };
 

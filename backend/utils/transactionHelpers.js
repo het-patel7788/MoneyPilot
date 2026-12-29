@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Transaction = require('../models/Transaction');
+const { DEFAULT_CURRENCY, formatCurrencyAmount } = require('./currency');
 
 const VALID_TYPES = new Set(['income', 'expense', 'investment']);
 
@@ -112,6 +113,7 @@ const buildHistorySnapshot = (family) => {
       currentValue: rootTx.currentValue || 0,
       date: rootTx.date || rootTx.createdAt,
       exitOutcome: null,
+      exitMeta: null,
       status: rootTx.status || 'active',
       category: rootTx.category || 'Investment'
     });
@@ -127,6 +129,7 @@ const buildHistorySnapshot = (family) => {
         currentValue: parentBucket ? (parentBucket.currentValue || 0) : 0,
         date: doc.date || doc.createdAt,
         exitOutcome: doc.exitOutcome || (doc.text && doc.text.includes('Strategy Loss') ? 'loss' : 'profit'),
+        exitMeta: doc.exitMeta || null,
         status: 'closed',
         category: 'Trade'
       });
@@ -148,6 +151,7 @@ const buildHistorySnapshot = (family) => {
       currentValue: activeRollover.currentValue || 0,
       date: activeRollover.date || activeRollover.createdAt,
       exitOutcome: null,
+      exitMeta: null,
       status: 'active',
       category: 'Investment'
     });
@@ -156,20 +160,36 @@ const buildHistorySnapshot = (family) => {
   return snapshot;
 };
 
-// Build consistent exit text, label, and outcome
-const buildExitDetails = ({ parentText, principal, totalValue, withdrawAmount, remainingAmount, isWriteOff }) => {
+// Build consistent exit text, outcome, and structured metadata using the user's account currency
+const buildExitDetails = ({
+  parentText,
+  principal,
+  totalValue,
+  withdrawAmount,
+  remainingAmount,
+  isWriteOff,
+  currency = DEFAULT_CURRENCY
+}) => {
   const isLoss = totalValue < principal;
   const exitOutcome = isLoss ? 'loss' : (totalValue > principal ? 'profit' : 'neutral');
+  const writeOffFlag = Boolean(
+    isWriteOff || (totalValue === 0 && withdrawAmount === 0 && remainingAmount === 0)
+  );
 
-  const valStory = `($${Math.round(principal)} ➔ $${Math.round(totalValue)})`;
+  const principalStr = formatCurrencyAmount(principal, currency, { round: true });
+  const totalStr = formatCurrencyAmount(totalValue, currency, { round: true });
+  const withdrawStr = formatCurrencyAmount(withdrawAmount, currency, { round: true });
+  const remainingStr = formatCurrencyAmount(remainingAmount, currency, { round: true });
+
+  const valStory = `(${principalStr} ➔ ${totalStr})`;
 
   let splitStory = '';
-  if (isWriteOff || (totalValue === 0 && withdrawAmount === 0 && remainingAmount === 0)) {
+  if (writeOffFlag) {
     splitStory = ' • Written Off (100% Loss)';
   } else if (remainingAmount > 0) {
-    splitStory = ` • Cash: $${Math.round(withdrawAmount)} | Active: $${Math.round(remainingAmount)}`;
+    splitStory = ` • Cash: ${withdrawStr} | Active: ${remainingStr}`;
   } else {
-    splitStory = ` • Cash Out: $${Math.round(withdrawAmount)}`;
+    splitStory = ` • Cash Out: ${withdrawStr}`;
   }
 
   let label = 'Strategy Exit';
@@ -178,7 +198,16 @@ const buildExitDetails = ({ parentText, principal, totalValue, withdrawAmount, r
 
   return {
     text: `${label}: ${parentText} ${valStory}${splitStory}`,
-    exitOutcome
+    exitOutcome,
+    exitMeta: {
+      label,
+      assetName: parentText,
+      principal: roundMoney(principal),
+      totalValue: roundMoney(totalValue),
+      withdrawAmount: roundMoney(withdrawAmount),
+      remainingAmount: roundMoney(remainingAmount),
+      isWriteOff: writeOffFlag
+    }
   };
 };
 

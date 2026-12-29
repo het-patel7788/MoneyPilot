@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 const Transaction = require('../models/Transaction');
+const UserPreference = require('../models/UserPreference');
+const { DEFAULT_CURRENCY } = require('../utils/currency');
 const { isAllowedReceiptUrl, deleteReceiptByUrl } = require('../utils/cloudinary');
 const {
   sanitize,
@@ -11,6 +13,13 @@ const {
   buildHistorySnapshot,
   buildExitDetails
 } = require('../utils/transactionHelpers');
+
+const getUserCurrency = async (userId, session) => {
+  const query = UserPreference.findOne({ userId }).select('currency').lean();
+  if (session) query.session(session);
+  const pref = await query;
+  return pref?.currency || DEFAULT_CURRENCY;
+};
 
 // GET SINGLE INVESTMENT FAMILY (For InvestmentDetails management hub)
 const getInvestmentFamily = async (req, res) => {
@@ -53,7 +62,7 @@ const getInvestmentFamily = async (req, res) => {
   }
 };
 
-// EXECUTE EXIT / ROLLOVER (OR $0 TOTAL-LOSS WRITE-OFF)
+// EXECUTE EXIT / ROLLOVER (OR 0 TOTAL-LOSS WRITE-OFF)
 const withdrawInvestment = async (req, res) => {
   try {
     const userId = req.userId;
@@ -131,14 +140,16 @@ const withdrawInvestment = async (req, res) => {
 
       const rootReference = original.rootId || original._id;
       const originalPrincipal = Math.abs(original.amount);
+      const userCurrency = await getUserCurrency(userId, session);
 
-      const { text: exitText, exitOutcome } = buildExitDetails({
+      const { text: exitText, exitOutcome, exitMeta } = buildExitDetails({
         parentText: original.text,
         principal: originalPrincipal,
         totalValue,
         withdrawAmount,
         remainingAmount,
-        isWriteOff
+        isWriteOff,
+        currency: userCurrency
       });
 
       const createdIds = [];
@@ -152,6 +163,7 @@ const withdrawInvestment = async (req, res) => {
             category: 'Trade',
             type: 'income',
             exitOutcome,
+            exitMeta,
             date: new Date(),
             rootId: rootReference,
             parentId: original._id,
@@ -378,7 +390,7 @@ const editExitEvent = async (req, res) => {
     if (!isWriteOff && withdrawAmount <= 0) {
       return res.status(400).json({
         success: false,
-        error: 'Withdraw amount must be greater than 0 unless writing off at $0.'
+        error: 'Withdraw amount must be greater than 0 unless writing off at 0.'
       });
     }
 
@@ -448,14 +460,16 @@ const editExitEvent = async (req, res) => {
         opts
       );
 
-      // Update trade log
-      const { text: newLogText, exitOutcome } = buildExitDetails({
+      // Update trade log using user's active currency
+      const userCurrency = await getUserCurrency(userId, session);
+      const { text: newLogText, exitOutcome, exitMeta } = buildExitDetails({
         parentText: parentBucket.text,
         principal: Math.abs(parentBucket.amount),
         totalValue,
         withdrawAmount,
         remainingAmount,
-        isWriteOff
+        isWriteOff,
+        currency: userCurrency
       });
 
       await Transaction.updateOne(
@@ -464,7 +478,8 @@ const editExitEvent = async (req, res) => {
           $set: {
             text: newLogText,
             amount: withdrawAmount,
-            exitOutcome
+            exitOutcome,
+            exitMeta
           }
         },
         opts

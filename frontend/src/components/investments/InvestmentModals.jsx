@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom';
 import { X, AlertTriangle, Loader, Paperclip, CheckCircle, RotateCcw } from 'lucide-react';
 import { roundMoney } from '../../utils/ledgerHelpers';
+import { useCurrency } from '../../context/CurrencyContext';
 
 export const EditRootModal = ({
   isOpen,
@@ -19,6 +20,8 @@ export const EditRootModal = ({
   submitting,
   uploading
 }) => {
+  const { currencyConfig, formatMoney } = useCurrency();
+
   if (!isOpen) return null;
 
   return ReactDOM.createPortal(
@@ -63,7 +66,9 @@ export const EditRootModal = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs text-slate-400 uppercase font-bold tracking-wider">Principal ($)</label>
+              <label className="text-xs text-slate-400 uppercase font-bold tracking-wider">
+                Principal ({currencyConfig.shortSymbol})
+              </label>
               <input
                 type="number"
                 step="0.01"
@@ -129,7 +134,7 @@ export const EditRootModal = ({
             <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5">
               <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
               <p className="text-xs text-amber-200 leading-relaxed">
-                <strong>Rollback Warning:</strong> Changing Principal or Date will delete all <strong>{exitCount}</strong> exit(s) above this entry, reverse <strong>${liveStats.returned.toLocaleString()}</strong> from Cash Available, and save your current timeline to <strong>Previous History</strong> (replacing any older backup).
+                <strong>Rollback Warning:</strong> Changing Principal or Date will delete all <strong>{exitCount}</strong> exit(s) above this entry, reverse <strong>{formatMoney(liveStats.returned)}</strong> from Cash Available, and save your current timeline to <strong>Previous History</strong> (replacing any older backup).
               </p>
             </div>
           ) : exitCount > 0 ? (
@@ -178,6 +183,8 @@ export const EditExitModal = ({
   setModalError,
   submitting
 }) => {
+  const { currencyConfig, formatMoney } = useCurrency();
+
   if (!editingExit) return null;
 
   return ReactDOM.createPortal(
@@ -200,7 +207,7 @@ export const EditExitModal = ({
         <div className="p-5 border-b border-white/5">
           <h2 className="text-lg font-bold text-white">Edit Exit Event</h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Position Principal: <span className="font-mono text-white font-bold">${Math.abs(editingExit.parentBucket?.amount || 0).toLocaleString()}</span>
+            Position Principal: <span className="font-mono text-white font-bold">{formatMoney(Math.abs(editingExit.parentBucket?.amount || 0))}</span>
           </p>
         </div>
 
@@ -212,7 +219,9 @@ export const EditExitModal = ({
           )}
 
           <div className="space-y-1.5">
-            <label className="text-xs text-indigo-400 uppercase font-bold tracking-wider">Total Value at Exit ($)</label>
+            <label className="text-xs text-indigo-400 uppercase font-bold tracking-wider">
+              Total Value at Exit ({currencyConfig.shortSymbol})
+            </label>
             <input
               type="number"
               min="0"
@@ -254,7 +263,7 @@ export const EditExitModal = ({
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
                   <label className="text-[10px] text-emerald-400 font-bold uppercase tracking-widest block mb-1">
-                    Cash Out ($)
+                    Cash Out ({currencyConfig.shortSymbol})
                   </label>
                   <input
                     type="number"
@@ -278,23 +287,23 @@ export const EditExitModal = ({
 
                 <div className="bg-slate-800/50 border border-white/5 rounded-xl p-3">
                   <label className="text-[10px] text-slate-400 font-bold uppercase tracking-widest block mb-1">
-                    Auto Active ($)
+                    Auto Active ({currencyConfig.shortSymbol})
                   </label>
                   <div className="text-blue-300 font-mono font-bold text-base">
-                    ${exitRemaining.toLocaleString()}
+                    {formatMoney(exitRemaining)}
                   </div>
                 </div>
               </div>
 
               <p className="text-[11px] text-slate-400 text-center">
                 {exitRemaining > 0
-                  ? `Active holding automatically adjusts to $${exitRemaining.toLocaleString()}.`
-                  : `Full Exit — position will be marked Closed with $${exitWithdrawAmount.toLocaleString()} cashed out.`}
+                  ? `Active holding automatically adjusts to ${formatMoney(exitRemaining)}.`
+                  : `Full Exit — position will be marked Closed with ${formatMoney(exitWithdrawAmount)} cashed out.`}
               </p>
             </>
           ) : validExitTotal === 0 ? (
             <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
-              <strong>100% Write-Off:</strong> Closes this position with $0 cash returned and $0 active assets.
+              <strong>100% Write-Off:</strong> Closes this position with {formatMoney(0)} cash returned and {formatMoney(0)} active assets.
             </div>
           ) : null}
 
@@ -306,7 +315,7 @@ export const EditExitModal = ({
               <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5">
                 <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
                 <p className="text-xs text-amber-200 leading-relaxed">
-                  <strong>Older Step Rollback:</strong> Saving this will delete <strong>{newerExits.length}</strong> newer exit(s) above it and reverse <strong>${newerCash.toLocaleString()}</strong> from Cash Available. Your full current timeline will be saved to <strong>Previous History</strong> (replacing any older backup).
+                  <strong>Older Step Rollback:</strong> Saving this will delete <strong>{newerExits.length}</strong> newer exit(s) above it and reverse <strong>{formatMoney(newerCash)}</strong> from Cash Available. Your full current timeline will be saved to <strong>Previous History</strong> (replacing any older backup).
                 </p>
               </div>
             );
@@ -338,6 +347,8 @@ export const EditExitModal = ({
 };
 
 export const UndoExitModal = ({ undoTarget, onClose, onConfirm, modalError, submitting }) => {
+  const { formatMoney } = useCurrency();
+
   if (!undoTarget) return null;
 
   const newerExits = undoTarget.newerDocs.filter((d) => d.category === 'Trade' || d.type === 'income');
@@ -362,7 +373,7 @@ export const UndoExitModal = ({ undoTarget, onClose, onConfirm, modalError, subm
           <div>
             <h3 className="text-base font-bold text-white">Undo This Exit?</h3>
             <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-              This will reopen the previous holding as Active, reverse <strong>${totalCashReversal.toLocaleString()}</strong> from Cash Available
+              This will reopen the previous holding as Active, reverse <strong>{formatMoney(totalCashReversal)}</strong> from Cash Available
               {newerExits.length > 0 ? `, and delete ${newerExits.length} newer exit(s) above it` : ''}.
               Your full current timeline will be saved to <strong>Previous History</strong> (replacing any older backup).
             </p>
@@ -411,6 +422,8 @@ export const DeleteFamilyModal = ({
   modalError,
   submitting
 }) => {
+  const { formatMoney } = useCurrency();
+
   if (!isOpen) return null;
 
   return ReactDOM.createPortal(
@@ -431,10 +444,10 @@ export const DeleteFamilyModal = ({
             <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
               This permanently deletes <strong>{rootTx?.text}</strong>, its entire lifecycle history ({exitCount} exit(s)), and any attached receipt.
               {hasTransfer && (
-                <> Your <strong>${liveStats.invested.toLocaleString()}</strong> Inside-Money transfer will be restored to Cash Available.</>
+                <> Your <strong>{formatMoney(liveStats.invested)}</strong> Inside-Money transfer will be restored to Cash Available.</>
               )}
               {liveStats.returned > 0 && (
-                <> Recorded payouts of <strong>${liveStats.returned.toLocaleString()}</strong> will be removed from Cash Available.</>
+                <> Recorded payouts of <strong>{formatMoney(liveStats.returned)}</strong> will be removed from Cash Available.</>
               )}
             </p>
           </div>

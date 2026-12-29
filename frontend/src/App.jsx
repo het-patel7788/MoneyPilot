@@ -7,9 +7,11 @@ import { Loader } from 'lucide-react';
 import Sidebar from "./components/layout/Sidebar";
 import Header from "./components/layout/Header";
 import Footer from "./components/layout/Footer";
+import CurrencyModal from "./components/common/CurrencyModal";
 import Dashboard from './pages/Dashboard';
 import InvestmentDetails from './pages/InvestmentDetails';
 import { WalletProvider, useWallets } from './context/WalletContext';
+import { CurrencyProvider } from './context/CurrencyContext';
 
 // --- 1. HELPER COMPONENTS ---
 
@@ -19,7 +21,7 @@ const WalletWrapper = () => {
 
   const normalized = (walletId || '').toLowerCase();
 
-  if (normalized === 'home' || normalized === 'personal') {
+  if (normalized === 'home' || normalized === 'overview') {
     return <Navigate to="/" replace />;
   }
 
@@ -99,21 +101,26 @@ function App() {
   return (
     <Router>
       <WalletProvider>
-        <Routes>
-          {/* --- PUBLIC ROUTES (Login/Signup) --- */}
-          <Route path="/sign-in/*" element={<SignInPage />} />
-          <Route path="/sign-up/*" element={<SignUpPage />} />
+        <CurrencyProvider>
+          <Routes>
+            {/* --- PUBLIC ROUTES (Login/Signup) --- */}
+            <Route path="/sign-in/*" element={<SignInPage />} />
+            <Route path="/sign-up/*" element={<SignUpPage />} />
 
-          {/* --- MAIN APP ROUTES (Publicly Accessible) --- */}
-          <Route element={<Layout />}>
-            <Route path="/" element={<Dashboard walletType="home" />} />
-            <Route path="/:walletId" element={<WalletWrapper />} />
-            <Route path="/investment/:id" element={<InvestmentDetails />} />
-          </Route>
+            {/* --- MAIN APP ROUTES (Publicly Accessible) --- */}
+            <Route element={<Layout />}>
+              <Route path="/" element={<Dashboard walletType="home" />} />
+              <Route path="/:walletId" element={<WalletWrapper />} />
+              <Route path="/investment/:id" element={<InvestmentDetails />} />
+            </Route>
 
-          {/* Fallback */}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+            {/* Fallback */}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+
+          {/* Mandatory first-time currency picker & account currency switcher */}
+          <CurrencyModal />
+        </CurrencyProvider>
       </WalletProvider>
     </Router>
   );

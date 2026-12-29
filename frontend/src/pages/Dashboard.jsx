@@ -2,22 +2,48 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from "@clerk/clerk-react";
 import useAxios from '../api/axios';
-import { Plus, PieChart, ArrowRight, Loader, Search, Filter, ChevronDown, TrendingUp, TrendingDown, X } from 'lucide-react';
+import {
+  Plus,
+  PieChart,
+  ArrowRight,
+  Loader,
+  Search,
+  Filter,
+  ChevronDown,
+  TrendingUp,
+  TrendingDown,
+  X,
+  Download,
+  User,
+  Briefcase,
+  Plane,
+  Wallet,
+  Sparkles
+} from 'lucide-react';
 import TransactionList from '../components/transactions/TransactionList';
 import AddTransactionModal from '../components/transactions/AddTransactionModal';
 import InvestmentView from '../components/investments/InvestmentView';
-import { buildCombinedLedger, formatMonthLabel } from '../utils/ledgerHelpers';
+import WalletAnalyticsCard from '../components/analytics/WalletAnalyticsCard';
+import { buildCombinedLedger, formatMonthLabel, roundMoney } from '../utils/ledgerHelpers';
+import { useCurrency } from '../context/CurrencyContext';
+import { useWallets } from '../context/WalletContext';
+import { generateLedgerTxt, downloadTxtFile } from '../utils/exportTxt';
+
+const WALLET_ICON_MAP = { User, Briefcase, Plane, Wallet };
 
 const Dashboard = ({ walletType, walletLabel }) => {
   const { isLoaded, isSignedIn } = useAuth();
   const navigate = useNavigate();
   const axios = useAxios();
+  const { currency, formatMoney, refreshPreferences } = useCurrency();
+  const { wallets } = useWallets();
 
   const [netWorth, setNetWorth] = useState(0);
   const [cashBalance, setCashBalance] = useState(0);
   const [assetValue, setAssetValue] = useState(0);
   const [transactions, setTransactions] = useState([]);
   const [actionError, setActionError] = useState('');
+  const [guestBannerDismissed, setGuestBannerDismissed] = useState(false);
 
   // --- SEARCH & FILTER STATES ---
   const [searchTerm, setSearchTerm] = useState('');
@@ -37,17 +63,19 @@ const Dashboard = ({ walletType, walletLabel }) => {
 
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
-  const activeView = searchParams.get('view') || 'dashboard';
+  const rawView = searchParams.get('view') || 'dashboard';
 
   const normalizedRouteWallet = (walletType || 'home').toLowerCase();
-  const apiWallet = normalizedRouteWallet === 'home' ? 'personal' : normalizedRouteWallet;
-  const displayWalletName =
-    normalizedRouteWallet === 'home'
-      ? 'Pilot'
-      : walletLabel || (normalizedRouteWallet.charAt(0).toUpperCase() + normalizedRouteWallet.slice(1));
+  const isHome = normalizedRouteWallet === 'home';
+  const activeView = isHome ? 'dashboard' : rawView;
+  const apiWallet = isHome ? 'all' : normalizedRouteWallet;
+  const displayWalletName = isHome
+    ? 'Home'
+    : walletLabel || (normalizedRouteWallet.charAt(0).toUpperCase() + normalizedRouteWallet.slice(1));
 
   const themes = {
     home: { text: "Total Net Worth", color: "text-emerald-400" },
+    personal: { text: "Personal Net Worth", color: "text-teal-400" },
     business: { text: "Business Wallet", color: "text-blue-400" },
     travel: { text: "Travel Budget", color: "text-purple-400" }
   };
@@ -64,19 +92,21 @@ const Dashboard = ({ walletType, walletLabel }) => {
     setActionError('');
   }, [normalizedRouteWallet]);
 
-  // --- REDIRECT FIX ---
+  // --- PENDING GUEST DRAFT RESTORE ---
   useEffect(() => {
     if (isLoaded && isSignedIn) {
       const saved = localStorage.getItem('pendingTransaction');
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
-          const rawWallet = (parsed.wallet || 'home').toLowerCase();
-          const savedWallet = rawWallet === 'personal' ? 'home' : rawWallet;
+          const rawWallet = (parsed.wallet || 'personal').toLowerCase();
+          const savedWallet =
+            rawWallet === 'home' || rawWallet === 'all' || rawWallet === 'overview'
+              ? 'personal'
+              : rawWallet;
 
           if (savedWallet !== normalizedRouteWallet) {
-            const targetPath = savedWallet === 'home' ? '/' : `/${savedWallet}`;
-            navigate(targetPath);
+            navigate(`/${savedWallet}`);
             return;
           }
           setEditTransaction(parsed);
@@ -92,7 +122,6 @@ const Dashboard = ({ walletType, walletLabel }) => {
   const fetchStats = useCallback(async () => {
     if (!isLoaded) return;
 
-    // Cancel any previous in-flight wallet request to prevent race conditions
     if (fetchControllerRef.current) {
       fetchControllerRef.current.abort();
     }
@@ -123,7 +152,7 @@ const Dashboard = ({ walletType, walletLabel }) => {
       setCashBalance(response.data.cashBalance);
       setAssetValue(response.data.assetValue);
 
-      const sortedTransactions = response.data.transactions.sort((a, b) => {
+      const sortedTransactions = [...(response.data.transactions || [])].sort((a, b) => {
         const dateA = new Date(a.date).getTime();
         const dateB = new Date(b.date).getTime();
         if (dateA !== dateB) return dateB - dateA;
@@ -160,6 +189,7 @@ const Dashboard = ({ walletType, walletLabel }) => {
     setIsModalOpen(false);
     setActionError('');
     fetchStats();
+    refreshPreferences();
   };
 
   const handleEdit = (transaction) => {
@@ -175,6 +205,7 @@ const Dashboard = ({ walletType, walletLabel }) => {
     try {
       await axios.delete(`/api/transaction/${id}`);
       await fetchStats();
+      refreshPreferences();
     } catch (error) {
       console.error("Error deleting transaction:", error);
       setActionError(error?.response?.data?.error || 'Could not delete transaction.');
@@ -182,10 +213,67 @@ const Dashboard = ({ walletType, walletLabel }) => {
     }
   };
 
-  // --- COLLAPSED INVESTMENT FAMILIES + REGULAR LEDGER ROWS ---
+  const handleExportWalletTxt = () => {
+    const scopeLabel = isHome ? 'All Wallets' : `${displayWalletName} Wallet`;
+    const content = generateLedgerTxt({
+      transactions,
+      wallets,
+      currencyCode: currency,
+      scopeLabel
+    });
+    const d = new Date();
+    const dateTag = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+    const safeName = (isHome ? 'All_Wallets' : displayWalletName).replace(/[^a-z0-9_-]/gi, '_');
+    downloadTxtFile(content, `MoneyPilot_${safeName}_${dateTag}.txt`);
+  };
+
+  // --- PER-WALLET BREAKDOWN FOR HOME PAGE ---
+  const walletBreakdowns = useMemo(() => {
+    if (!isHome) return [];
+
+    const realWallets = wallets.filter((w) => w.id !== 'home');
+    const grouped = new Map();
+
+    transactions.forEach((tx) => {
+      const raw = (tx.wallet || 'personal').toLowerCase();
+      const key = raw === 'home' ? 'personal' : raw;
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(tx);
+    });
+
+    return realWallets.map((w) => {
+      const wTxs = grouped.get(w.id) || [];
+      let wCash = 0;
+      let wAsset = 0;
+
+      wTxs.forEach((item) => {
+        if (item.status === 'closed') return;
+        if (item.type === 'income') {
+          wCash += Math.abs(item.amount);
+        } else if (item.type === 'expense') {
+          wCash -= Math.abs(item.amount);
+        } else if (item.type === 'investment') {
+          const hasUpdatedVal = typeof item.currentValue === 'number' && item.currentValue > 0;
+          wAsset += Math.abs(hasUpdatedVal ? item.currentValue : item.amount);
+        }
+      });
+
+      const cash = roundMoney(wCash);
+      const asset = roundMoney(wAsset);
+      return {
+        ...w,
+        cashBalance: cash,
+        assetValue: asset,
+        netWorth: roundMoney(cash + asset),
+        txCount: wTxs.length
+      };
+    });
+  }, [isHome, wallets, transactions]);
+
+  // --- COLLAPSED INVESTMENT FAMILIES + REGULAR LEDGER ROWS (Wallet pages only) ---
   const { combinedLedger, uniqueMonths } = useMemo(
-    () => buildCombinedLedger(transactions),
-    [transactions]
+    () => (isHome ? { combinedLedger: [], uniqueMonths: [] } : buildCombinedLedger(transactions)),
+    [isHome, transactions]
   );
 
   const filterTransactions = (txs) => {
@@ -248,15 +336,78 @@ const Dashboard = ({ walletType, walletLabel }) => {
     <div className="animate-fade-in w-full min-w-0 overflow-x-hidden pl-0 md:pl-6 mt-2">
 
       {/* HEADER */}
-      <h1 className="text-3xl md:text-4xl font-bold mb-2 text-white">
-        {displayWalletName} <span className={currentTheme.color}>Dashboard</span>
-      </h1>
-      <p className="text-gray-400 mb-6 md:mb-8 text-sm md:text-base">
-        Welcome to your {normalizedRouteWallet === 'home' ? 'home' : displayWalletName.toLowerCase()} command center.
-      </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5 md:mb-6">
+        <div>
+          <h1 className="text-3xl md:text-4xl font-bold mb-1.5 text-white">
+            {displayWalletName} <span className={currentTheme.color}>Dashboard</span>
+          </h1>
+          <p className="text-gray-400 text-sm md:text-base">
+            {isHome
+              ? 'Combined net worth across all wallets — pick any wallet below to manage transactions.'
+              : `Welcome to your ${displayWalletName.toLowerCase()} command center.`}
+          </p>
+        </div>
+
+        {/* HOME QUICK ACTIONS */}
+        {isHome && (
+          <div className="flex items-center gap-2.5 shrink-0">
+            {isSignedIn && transactions.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportWalletTxt}
+                title="Download full statement across all wallets (.txt)"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-white/10 text-xs sm:text-sm font-semibold text-slate-200 hover:text-emerald-300 transition-all"
+              >
+                <Download size={15} />
+                <span>Export All .txt</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => { setEditTransaction(null); setIsModalOpen(true); }}
+              title="Quick Add (defaults to Personal wallet)"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm shadow-lg shadow-emerald-500/20 transition-all active:scale-95"
+            >
+              <Plus size={16} strokeWidth={2.5} />
+              <span>Quick Add</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* GUEST PREVIEW BANNER */}
+      {!isSignedIn && !guestBannerDismissed && (
+        <div className="mb-5 p-3.5 md:p-4 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-slate-800/80 to-indigo-500/10 border border-emerald-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-400 shrink-0">
+              <Sparkles size={16} />
+            </div>
+            <p className="text-xs md:text-sm text-slate-200 leading-relaxed">
+              <span className="font-bold text-emerald-300">Preview Mode</span> — Sign in to save your wallets, transactions, and receipts.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            <button
+              type="button"
+              onClick={() => navigate('/sign-in')}
+              className="px-4 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition-colors"
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => setGuestBannerDismissed(true)}
+              aria-label="Dismiss preview banner"
+              className="p-1.5 text-slate-400 hover:text-white transition-colors"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {actionError && (
-        <div className="mb-6 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-center justify-between gap-3">
+        <div className="mb-5 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-center justify-between gap-3">
           <span>{actionError}</span>
           <button
             onClick={() => setActionError('')}
@@ -268,36 +419,128 @@ const Dashboard = ({ walletType, walletLabel }) => {
         </div>
       )}
 
-      {/* VIEW 1: DASHBOARD */}
+      {/* VIEW 1: DASHBOARD (HOME OR INDIVIDUAL WALLET) */}
       {activeView === 'dashboard' && (
-        <div className="flex flex-col md:flex-row gap-4 md:gap-6 items-stretch">
+        <div className="space-y-6">
+          {isHome ? (
+            /* HOME: BALANCED 5/7 COMPACT GRID */
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 md:gap-5 items-stretch">
+              {/* NET WORTH CARD (5 COLS) */}
+              <div className="lg:col-span-5 p-5 md:p-6 rounded-2xl bg-[#1e293b] border border-white/5 shadow-xl flex flex-col justify-between gap-6">
+                <div>
+                  <h3 className="text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                    {currentTheme.text}
+                  </h3>
+                  <p className={`text-4xl md:text-5xl font-bold mt-2.5 ${currentTheme.color} drop-shadow-[0_0_15px_rgba(255,255,255,0.1)]`}>
+                    {formatMoney(netWorth, { spaced: true })}
+                  </p>
+                </div>
 
-          {/* NET WORTH CARD */}
-          <div className="flex-1 p-6 md:p-8 rounded-2xl bg-[#1e293b] border border-white/5 shadow-xl flex flex-col justify-center">
-            <h3 className="text-slate-400 text-xs md:text-sm font-medium uppercase tracking-wider">{currentTheme.text}</h3>
-            <p className={`text-4xl md:text-5xl font-bold mt-2 ${currentTheme.color} drop-shadow-[0_0_15px_rgba(255,255,255,0.1)]`}>
-              $ {netWorth.toLocaleString()}
-            </p>
-            <div className="mt-6 pt-6 border-t border-white/10 grid grid-cols-2 gap-4">
-              <div><p className="text-[10px] md:text-xs text-slate-500 uppercase tracking-wider">Cash Available</p><p className="text-base md:text-lg font-bold text-emerald-400 mt-1">$ {cashBalance.toLocaleString()}</p></div>
-              <div><p className="text-[10px] md:text-xs text-slate-500 uppercase tracking-wider">Invested Assets</p><p className="text-base md:text-lg font-bold text-purple-400 mt-1">$ {assetValue.toLocaleString()}</p></div>
-            </div>
-          </div>
+                <div className="pt-4 border-t border-white/10 grid grid-cols-2 gap-6">
+                  <div>
+                    <p className="text-[10px] md:text-xs text-slate-400 uppercase tracking-wider">Cash Available</p>
+                    <p className="text-lg md:text-xl font-bold text-emerald-400 mt-1.5">
+                      {formatMoney(cashBalance, { spaced: true })}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] md:text-xs text-slate-400 uppercase tracking-wider">Invested Assets</p>
+                    <p className="text-lg md:text-xl font-bold text-purple-400 mt-1.5">
+                      {formatMoney(assetValue, { spaced: true })}
+                    </p>
+                  </div>
+                </div>
+              </div>
 
-          {/* ADD TRANSACTION BUTTON - COMPACT ON MOBILE */}
-          <div onClick={() => { setEditTransaction(null); setIsModalOpen(true); }} className="group cursor-pointer flex-1 p-4 md:p-8 rounded-2xl bg-gradient-to-br from-emerald-500/10 to-emerald-500/5 border border-dashed border-emerald-500/30 hover:border-emerald-500/60 transition-all duration-300 flex flex-row md:flex-col items-center justify-center gap-4 md:gap-4 text-center min-h-[80px] md:min-h-[180px]">
-            <div className="p-2 md:p-4 rounded-full bg-emerald-500/20 text-emerald-400 group-hover:scale-110 group-hover:bg-emerald-500 group-hover:text-white transition-all duration-300 shadow-lg shadow-emerald-500/10">
-              <Plus size={24} className="md:w-8 md:h-8" />
+              {/* COMPACT ANALYTICS CHART (7 COLS) */}
+              <div className="lg:col-span-7 flex flex-col">
+                <WalletAnalyticsCard
+                  transactions={transactions}
+                  walletBreakdowns={walletBreakdowns}
+                  isSignedIn={isSignedIn}
+                />
+              </div>
             </div>
-            <div className="text-left md:text-center">
-              <h3 className="text-emerald-400 font-bold text-base md:text-lg group-hover:text-emerald-300">Add Transaction</h3>
-              <p className="text-slate-500 text-xs md:text-sm mt-0.5 md:mt-1 hidden xs:block">Income, Expense, or Investment</p>
+          ) : (
+            /* INDIVIDUAL WALLET: NET WORTH + ADD TRANSACTION */
+            <div className="flex flex-col md:flex-row gap-4 md:gap-6 items-stretch">
+              <div className="flex-1 p-6 md:p-8 rounded-2xl bg-[#1e293b] border border-white/5 shadow-xl flex flex-col justify-between gap-6">
+                <div>
+                  <h3 className="text-slate-400 text-xs md:text-sm font-medium uppercase tracking-wider">{currentTheme.text}</h3>
+                  <p className={`text-4xl md:text-5xl font-bold mt-2 ${currentTheme.color} drop-shadow-[0_0_15px_rgba(255,255,255,0.1)]`}>
+                    {formatMoney(netWorth, { spaced: true })}
+                  </p>
+                </div>
+                <div className="pt-5 border-t border-white/10 grid grid-cols-2 gap-6">
+                  <div><p className="text-[10px] md:text-xs text-slate-400 uppercase tracking-wider">Cash Available</p><p className="text-lg font-bold text-emerald-400 mt-1">{formatMoney(cashBalance, { spaced: true })}</p></div>
+                  <div><p className="text-[10px] md:text-xs text-slate-400 uppercase tracking-wider">Invested Assets</p><p className="text-lg font-bold text-purple-400 mt-1">{formatMoney(assetValue, { spaced: true })}</p></div>
+                </div>
+              </div>
+
+              <div onClick={() => { setEditTransaction(null); setIsModalOpen(true); }} className="group cursor-pointer flex-1 p-4 md:p-8 rounded-2xl bg-gradient-to-br from-emerald-500/10 to-emerald-500/5 border border-dashed border-emerald-500/30 hover:border-emerald-500/60 transition-all duration-300 flex flex-row md:flex-col items-center justify-center gap-4 md:gap-4 text-center min-h-[80px] md:min-h-[180px]">
+                <div className="p-2 md:p-4 rounded-full bg-emerald-500/20 text-emerald-400 group-hover:scale-110 group-hover:bg-emerald-500 group-hover:text-white transition-all duration-300 shadow-lg shadow-emerald-500/10">
+                  <Plus size={24} className="md:w-8 md:h-8" />
+                </div>
+                <div className="text-left md:text-center">
+                  <h3 className="text-emerald-400 font-bold text-base md:text-lg group-hover:text-emerald-300">Add Transaction</h3>
+                  <p className="text-slate-500 text-xs md:text-sm mt-0.5 md:mt-1 hidden xs:block">Income, Expense, or Investment</p>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* PER-WALLET BREAKDOWN CARDS (Home only) */}
+          {isHome && walletBreakdowns.length > 0 && (
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Your Wallets
+                </h2>
+                <span className="text-xs text-slate-500">
+                  {walletBreakdowns.length} Wallets
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {walletBreakdowns.map((w) => {
+                  const IconComp = WALLET_ICON_MAP[w.iconName] || Wallet;
+                  return (
+                    <Link
+                      key={w.id}
+                      to={w.path}
+                      className="group p-4 md:p-5 rounded-2xl bg-slate-900/60 hover:bg-slate-800/80 border border-white/5 hover:border-white/15 transition-all flex flex-col justify-between gap-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className={`p-2 rounded-xl ${w.bg || 'bg-white/10'} ${w.color || 'text-yellow-400'} shrink-0`}>
+                            <IconComp size={16} />
+                          </div>
+                          <span className="font-semibold text-sm text-slate-200 truncate">
+                            {w.label}
+                          </span>
+                        </div>
+                        <ArrowRight size={15} className="text-slate-600 group-hover:text-slate-300 group-hover:translate-x-0.5 transition-all shrink-0" />
+                      </div>
+
+                      <div>
+                        <p className={`text-xl md:text-2xl font-bold font-mono ${w.color || 'text-yellow-400'}`}>
+                          {formatMoney(w.netWorth)}
+                        </p>
+                        <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-white/5 text-[11px] text-slate-400 font-mono">
+                          <span>Cash: <strong className="text-emerald-400">{formatMoney(w.cashBalance)}</strong></span>
+                          <span>Assets: <strong className="text-purple-400">{formatMoney(w.assetValue)}</strong></span>
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* VIEW 2: HISTORY */}
+      {/* VIEW 2: HISTORY (Individual wallets only) */}
       {activeView === 'history' && (
         <div className="w-full pb-20">
           <div className="flex flex-col md:flex-row items-center justify-between mb-5 gap-4">
@@ -316,7 +559,7 @@ const Dashboard = ({ walletType, walletLabel }) => {
                 />
               </div>
 
-              <div className="flex gap-2 w-full md:w-auto">
+              <div className="flex flex-wrap gap-2 w-full md:w-auto">
                 <div className="relative group flex-1 md:flex-none">
                   <Filter size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-emerald-400 transition-colors" />
                   <select
@@ -339,6 +582,17 @@ const Dashboard = ({ walletType, walletLabel }) => {
                     )}
                   </select>
                 </div>
+
+                {isSignedIn && transactions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleExportWalletTxt}
+                    title="Export this wallet statement as .txt"
+                    className="flex items-center justify-center gap-1.5 text-sm text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 px-3.5 py-2 rounded-full border border-emerald-500/20 transition-all hover:bg-emerald-500/20 whitespace-nowrap"
+                  >
+                    <Download size={15} /> <span className="hidden sm:inline">Export .txt</span>
+                  </button>
+                )}
 
                 <Link to="?view=investments" className="flex-1 md:flex-none flex items-center justify-center gap-2 text-sm text-purple-400 hover:text-purple-300 bg-purple-500/10 px-4 py-2 rounded-full border border-purple-500/20 transition-all hover:bg-purple-500/20 whitespace-nowrap">
                   <PieChart size={16} /> <span className="hidden sm:inline">View</span> Investments <ArrowRight size={14} />
@@ -398,12 +652,12 @@ const Dashboard = ({ walletType, walletLabel }) => {
         </div>
       )}
 
-      {/* VIEW 3: INVESTMENTS */}
+      {/* VIEW 3: INVESTMENTS (Individual wallets only) */}
       {activeView === 'investments' && (
         <InvestmentView transactions={transactions} walletType={normalizedRouteWallet} onRefresh={fetchStats} />
       )}
 
-      {/* VIEW 4: NOTES */}
+      {/* VIEW 4: NOTES (Individual wallets only) */}
       {activeView === 'notes' && (
         <div className="p-12 text-center rounded-2xl bg-slate-800/30 border border-white/5 border-dashed max-w-2xl mx-auto mt-10">
           <p className="text-gray-500">Notes module coming soon...</p>

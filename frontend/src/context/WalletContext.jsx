@@ -3,7 +3,8 @@ import { useAuth } from '@clerk/clerk-react';
 import useAxios from '../api/axios';
 
 const DEFAULT_WALLETS = [
-  { id: 'home', slug: 'home', path: '/', iconName: 'Home', color: 'text-emerald-400', bg: 'bg-emerald-500/10', label: 'Overview', isDefault: true },
+  { id: 'home', slug: 'home', path: '/', iconName: 'Home', color: 'text-emerald-400', bg: 'bg-emerald-500/10', label: 'Home', isDefault: true },
+  { id: 'personal', slug: 'personal', path: '/personal', iconName: 'User', color: 'text-teal-400', bg: 'bg-teal-500/10', label: 'Personal', isDefault: true },
   { id: 'business', slug: 'business', path: '/business', iconName: 'Briefcase', color: 'text-blue-400', bg: 'bg-blue-500/10', label: 'Business', isDefault: true },
   { id: 'travel', slug: 'travel', path: '/travel', iconName: 'Plane', color: 'text-purple-400', bg: 'bg-purple-500/10', label: 'Travel', isDefault: true }
 ];

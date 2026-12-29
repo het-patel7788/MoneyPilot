@@ -4,9 +4,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import InvestmentCard from './InvestmentCard';
 import { formatDate } from '../../utils/formatDate';
 import { roundMoney } from '../../utils/ledgerHelpers';
+import { useCurrency } from '../../context/CurrencyContext';
 import ReceiptLightbox from '../common/ReceiptLightbox';
 
 const ClosedRow = ({ tx, allData, onOpenLedger, onViewReceipt }) => {
+  const { formatMoney } = useCurrency();
   const rootId = tx.rootId || tx._id;
   const family = allData.filter(t => t._id === rootId || t.rootId === rootId);
 
@@ -67,10 +69,10 @@ const ClosedRow = ({ tx, allData, onOpenLedger, onViewReceipt }) => {
         <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold sm:hidden">Return</span>
 
         <div className="flex items-center gap-1.5 sm:gap-2 font-mono text-xs sm:text-sm">
-          <span className="text-slate-400 font-bold">${originalPrincipal.toLocaleString()}</span>
+          <span className="text-slate-400 font-bold">{formatMoney(originalPrincipal)}</span>
           <ArrowRight size={12} className="text-slate-600 sm:w-[14px] sm:h-[14px]" />
           <span className={`font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
-            ${totalReturned.toLocaleString()}
+            {formatMoney(totalReturned)}
           </span>
           <span className={`font-bold ml-1 px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] ${isProfit ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
             {isProfit ? '+' : ''}{percent}%
@@ -103,6 +105,7 @@ const ClosedRow = ({ tx, allData, onOpenLedger, onViewReceipt }) => {
 
 const InvestmentView = ({ transactions, walletType, onRefresh }) => {
   const navigate = useNavigate();
+  const { formatMoney } = useCurrency();
   const [activeTab, setActiveTab] = useState('active');
   const [viewReceiptUrl, setViewReceiptUrl] = useState(null);
 
@@ -179,7 +182,7 @@ const InvestmentView = ({ transactions, walletType, onRefresh }) => {
           <div>
             <p className="text-indigo-300 text-xs sm:text-sm font-medium uppercase tracking-wider mb-1">Active Capital Deployed</p>
             <h3 className="text-3xl sm:text-4xl font-bold text-white drop-shadow-[0_0_15px_rgba(99,102,241,0.5)]">
-              ${totalInvested.toLocaleString()}
+              {formatMoney(totalInvested)}
             </h3>
           </div>
 

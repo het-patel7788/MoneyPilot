@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
-import { Home, Briefcase, Plane, Plus, ChevronRight, LayoutDashboard, History, StickyNote, Wallet, Settings, Sparkles, X } from 'lucide-react';
+import { Home, User, Briefcase, Plane, Plus, ChevronRight, LayoutDashboard, History, StickyNote, Wallet, Settings, Sparkles, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import AddWalletModal from '../transactions/AddWalletModal';
 import { useWallets } from '../../context/WalletContext';
@@ -18,7 +18,7 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
   // Track which wallet we are editing
   const [editingWallet, setEditingWallet] = useState(null);
 
-  const iconMap = { Home, Briefcase, Plane, Wallet };
+  const iconMap = { Home, User, Briefcase, Plane, Wallet };
 
   const getActiveWallet = (path) => {
     if (path === '/') return 'home';
@@ -26,14 +26,17 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
   };
 
   const activeWallet = getActiveWallet(location.pathname);
-  const [expandedWallets, setExpandedWallets] = useState([activeWallet]);
+  const [prevActiveWallet, setPrevActiveWallet] = useState(activeWallet);
+  const [expandedWallets, setExpandedWallets] = useState(
+    activeWallet === 'home' ? [] : [activeWallet]
+  );
 
-  useEffect(() => {
-    setExpandedWallets(prev => {
-      if (prev.includes(activeWallet)) return prev;
-      return [...prev, activeWallet];
-    });
-  }, [activeWallet]);
+  if (prevActiveWallet !== activeWallet) {
+    setPrevActiveWallet(activeWallet);
+    if (activeWallet !== 'home' && !expandedWallets.includes(activeWallet)) {
+      setExpandedWallets((prev) => [...prev, activeWallet]);
+    }
+  }
 
   const toggleExpanded = (e, id) => {
     e.preventDefault();
@@ -135,7 +138,7 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
                 <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
                   <Sparkles size={18} />
                 </div>
-                <span className="font-bold text-lg text-slate-100">Wallets</span>
+                <span className="font-bold text-lg text-slate-100">Navigation</span>
               </div>
               <button
                 onClick={onClose}
@@ -148,80 +151,90 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
 
           <div className="flex-1 flex flex-col gap-1 min-h-0 pb-2 pr-1 overflow-y-auto overflow-x-hidden custom-scrollbar">
             {wallets.map((wallet) => {
+              const isHome = wallet.id === 'home';
               const isActive = activeWallet === wallet.id;
-              const isExpanded = expandedWallets.includes(wallet.id);
+              const isExpanded = !isHome && expandedWallets.includes(wallet.id);
               const IconComponent = iconMap[wallet.iconName] || Wallet;
               const activeBg = wallet.bg || 'bg-white/10';
               const showSubMenu = isExpanded && (isMobile || isHovered);
 
               return (
-                <div key={wallet.id} className="flex flex-col flex-shrink-0 w-full">
-                  <div className="relative w-full group/item">
-                    {isActive && (
-                      <motion.div
-                        layoutId="active-dot"
-                        className={`absolute -left-2 top-1/2 -translate-y-1/2 w-1 h-6 rounded-r-full shadow-[0_0_10px_currentColor] ${wallet.color} bg-current`}
-                      />
-                    )}
+                <React.Fragment key={wallet.id}>
+                  <div className="flex flex-col flex-shrink-0 w-full">
+                    <div className="relative w-full group/item">
+                      {isActive && (
+                        <motion.div
+                          layoutId="active-dot"
+                          className={`absolute -left-2 top-1/2 -translate-y-1/2 w-1 h-6 rounded-r-full shadow-[0_0_10px_currentColor] ${wallet.color} bg-current`}
+                        />
+                      )}
 
-                    <Link
-                      to={wallet.path}
-                      onClick={handleLinkClick}
-                      className={`flex items-center gap-4 p-2.5 rounded-xl transition-all duration-200 ${isActive ? activeBg : 'hover:bg-white/5 opacity-60 hover:opacity-100'}`}
-                    >
-                      <div className="min-w-[24px] flex justify-center flex-shrink-0">
-                        <IconComponent size={20} className={isActive ? wallet.color : 'text-gray-400'} />
-                      </div>
+                      <Link
+                        to={wallet.path}
+                        onClick={handleLinkClick}
+                        className={`flex items-center gap-4 p-2.5 rounded-xl transition-all duration-200 ${isActive ? activeBg : 'hover:bg-white/5 opacity-60 hover:opacity-100'}`}
+                      >
+                        <div className="min-w-[24px] flex justify-center flex-shrink-0">
+                          <IconComponent size={20} className={isActive ? wallet.color : 'text-gray-400'} />
+                        </div>
 
-                      <span className={`whitespace-nowrap font-medium text-sm transition-all duration-300 ${isActive ? 'text-white' : 'text-gray-400'} ${isMobile ? 'opacity-100 translate-x-0' : 'opacity-0 group-hover:opacity-100 group-hover:translate-x-0 -translate-x-4'}`}>
-                        {wallet.label}
-                      </span>
+                        <span className={`whitespace-nowrap font-medium text-sm transition-all duration-300 ${isActive ? 'text-white' : 'text-gray-400'} ${isMobile ? 'opacity-100 translate-x-0' : 'opacity-0 group-hover:opacity-100 group-hover:translate-x-0 -translate-x-4'}`}>
+                          {wallet.label}
+                        </span>
 
-                      {/* ACTIONS AREA (Arrow + Edit) */}
-                      <div className={`ml-auto flex items-center gap-1 transition-opacity duration-300 ${isMobile ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+                        {/* ACTIONS AREA (Hidden for Home — shown only on actual wallets) */}
+                        {!isHome && (
+                          <div className={`ml-auto flex items-center gap-1 transition-opacity duration-300 ${isMobile ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
 
-                        {/* EDIT BUTTON (Only for custom wallets) */}
-                        {!wallet.isDefault && (
-                          <div
-                            onClick={(e) => openEditModal(e, wallet)}
-                            className="p-1 rounded-md hover:bg-white/20 text-slate-400 hover:text-white cursor-pointer"
-                            title="Settings"
-                          >
-                            <Settings size={14} />
+                            {/* EDIT BUTTON (Only for custom wallets) */}
+                            {!wallet.isDefault && (
+                              <div
+                                onClick={(e) => openEditModal(e, wallet)}
+                                className="p-1 rounded-md hover:bg-white/20 text-slate-400 hover:text-white cursor-pointer"
+                                title="Settings"
+                              >
+                                <Settings size={14} />
+                              </div>
+                            )}
+
+                            {/* ARROW BUTTON */}
+                            <div onClick={(e) => toggleExpanded(e, wallet.id)} className="p-1 rounded-md hover:bg-white/10 cursor-pointer">
+                              <ChevronRight size={16} className={`text-white/50 transition-transform duration-300 flex-shrink-0 ${isExpanded ? 'rotate-90' : ''}`} />
+                            </div>
                           </div>
                         )}
+                      </Link>
+                    </div>
 
-                        {/* ARROW BUTTON */}
-                        <div onClick={(e) => toggleExpanded(e, wallet.id)} className="p-1 rounded-md hover:bg-white/10 cursor-pointer">
-                          <ChevronRight size={16} className={`text-white/50 transition-transform duration-300 flex-shrink-0 ${isExpanded ? 'rotate-90' : ''}`} />
-                        </div>
-                      </div>
-                    </Link>
+                    <AnimatePresence>
+                      {showSubMenu && (
+                        <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden w-full">
+                          <div className="flex flex-col mt-1 ml-9 pl-3 border-l border-white/10 space-y-1 pb-1">
+                            {subMenus.map((sub) => {
+                              const isSubActive = isActive && currentView === sub.id;
+                              return (
+                                <Link
+                                  key={sub.id}
+                                  to={`${wallet.path}?view=${sub.id}`}
+                                  onClick={handleLinkClick}
+                                  className={`flex items-center gap-3 px-3 py-2 rounded-lg text-xs transition-all duration-200 ${isSubActive ? `${wallet.color} bg-white/5 font-medium` : 'text-slate-500 hover:text-slate-300 hover:bg-white/5'}`}
+                                >
+                                  <sub.icon size={14} />
+                                  <span className="whitespace-nowrap">{sub.label}</span>
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
 
-                  <AnimatePresence>
-                    {showSubMenu && (
-                      <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden w-full">
-                        <div className="flex flex-col mt-1 ml-9 pl-3 border-l border-white/10 space-y-1 pb-1">
-                          {subMenus.map((sub) => {
-                            const isSubActive = isActive && currentView === sub.id;
-                            return (
-                              <Link
-                                key={sub.id}
-                                to={`${wallet.path}?view=${sub.id}`}
-                                onClick={handleLinkClick}
-                                className={`flex items-center gap-3 px-3 py-2 rounded-lg text-xs transition-all duration-200 ${isSubActive ? `${wallet.color} bg-white/5 font-medium` : 'text-slate-500 hover:text-slate-300 hover:bg-white/5'}`}
-                              >
-                                <sub.icon size={14} />
-                                <span className="whitespace-nowrap">{sub.label}</span>
-                              </Link>
-                            );
-                          })}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
+                  {/* Divider separating Home from individual wallets */}
+                  {isHome && (
+                    <div className="w-full h-[1px] bg-white/10 my-1.5 opacity-60 flex-shrink-0" />
+                  )}
+                </React.Fragment>
               );
             })}
           </div>

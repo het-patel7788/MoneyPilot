@@ -19,10 +19,13 @@ import {
   Loader
 } from 'lucide-react';
 import { formatDate } from '../../utils/formatDate';
+import { formatExitText } from '../../utils/currency';
+import { useCurrency } from '../../context/CurrencyContext';
 import ReceiptLightbox from '../common/ReceiptLightbox';
 
 const TransactionList = ({ transactions, onDelete, onEdit }) => {
   const navigate = useNavigate();
+  const { currency, formatMoney } = useCurrency();
 
   // Allow regular cash transactions + collapsed investment summary rows
   const displayTransactions = transactions
@@ -123,23 +126,23 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
               let cardClass = 'bg-gradient-to-r from-indigo-950/60 to-slate-900/60 border-indigo-500/25 hover:border-indigo-400/50';
               let iconBoxClass = 'bg-indigo-500/15 text-indigo-400';
               let amountClass = 'text-indigo-300 font-bold';
-              let headlineAmount = `$${tx.invested.toLocaleString()}`;
+              let headlineAmount = formatMoney(tx.invested);
               let amountSubLabel = isFreshDeployed ? 'DEPLOYED' : 'BREAK-EVEN';
 
               if (isProfit) {
                 cardClass = 'bg-gradient-to-r from-emerald-900/35 to-indigo-900/35 border-emerald-500/25 hover:border-emerald-400/50';
                 iconBoxClass = 'bg-emerald-500/15 text-emerald-400';
                 amountClass = 'text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-indigo-400 font-bold';
-                headlineAmount = `+$${tx.netPnL.toLocaleString()}`;
+                headlineAmount = formatMoney(tx.netPnL, { showPlus: true });
                 amountSubLabel = 'NET PROFIT';
               } else if (isLoss) {
                 cardClass = 'bg-gradient-to-r from-rose-900/30 to-purple-900/30 border-rose-500/25 hover:border-rose-400/50';
                 iconBoxClass = 'bg-rose-500/15 text-rose-400';
                 amountClass = 'text-transparent bg-clip-text bg-gradient-to-r from-rose-400 to-purple-400 font-bold';
-                headlineAmount = `-$${Math.abs(tx.netPnL).toLocaleString()}`;
+                headlineAmount = formatMoney(tx.netPnL);
                 amountSubLabel = 'NET LOSS';
               } else if (!isFreshDeployed) {
-                headlineAmount = '$0';
+                headlineAmount = formatMoney(0);
               }
 
               return (
@@ -171,9 +174,9 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                         </div>
 
                         <p className="text-[11px] text-slate-400 truncate mt-1 font-mono">
-                          In ${tx.invested.toLocaleString()}
-                          {tx.returned > 0 ? ` • Out $${tx.returned.toLocaleString()}` : ''}
-                          {tx.activeVal > 0 ? ` • Active $${tx.activeVal.toLocaleString()}` : ''}
+                          In {formatMoney(tx.invested)}
+                          {tx.returned > 0 ? ` • Out ${formatMoney(tx.returned)}` : ''}
+                          {tx.activeVal > 0 ? ` • Active ${formatMoney(tx.activeVal)}` : ''}
                         </p>
 
                         <div className="flex items-center gap-2 mt-1">
@@ -218,6 +221,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
             const isLoss = tx.exitOutcome === 'loss' || (tx.text && tx.text.includes('Strategy Loss'));
             const domId = isTransfer ? `tx-${tx.rootId || tx.parentId || tx._id}` : undefined;
             const isExpanded = expandedId === tx._id;
+            const displayText = isTrade ? formatExitText(tx, currency) : tx.text;
 
             let bgClass = 'bg-slate-800/40 border-white/5 hover:border-white/10';
             if (isTransfer) bgClass = 'bg-slate-800/20 border-white/5 opacity-75 transition-colors duration-500';
@@ -241,7 +245,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                 : 'text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-indigo-400 font-bold';
             }
 
-            const amountPrefix = tx.amount < 0 ? '-' : (isPositive && !isLoss ? '+' : '');
+            const formattedAmount = formatMoney(tx.amount, { showPlus: isPositive && !isLoss });
 
             return (
               <div
@@ -260,7 +264,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
 
                     <div className="flex-1 min-w-0 pr-2">
                       <p className={`font-medium text-sm truncate leading-tight ${isTransfer ? 'text-slate-400' : 'text-slate-200'}`}>
-                        {tx.text}
+                        {displayText}
                       </p>
 
                       <div className="flex items-center gap-2 mt-1">
@@ -279,7 +283,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
 
                   <div className="flex items-center gap-2 shrink-0 pl-2">
                     <span className={`block font-mono font-bold text-sm whitespace-nowrap ${textClass}`}>
-                      {amountPrefix}${Math.abs(tx.amount).toLocaleString()}
+                      {formattedAmount}
                     </span>
 
                     <button
@@ -295,7 +299,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                   <div className="mt-3 pt-3 border-t border-white/5 animate-in slide-in-from-top-2 duration-200">
                     <div className="bg-black/20 p-3 rounded-lg border border-white/5">
                       <p className={`text-xs whitespace-pre-wrap leading-relaxed ${isTransfer ? 'text-slate-400' : 'text-slate-300'}`}>
-                        {tx.text}
+                        {displayText}
                       </p>
 
                       {tx.imageUrl && (
@@ -409,7 +413,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                 <p className="text-xs text-slate-300 mt-1.5 leading-relaxed break-words">
                   Permanently delete <strong>{confirmDeleteTx.text}</strong> (
                   <span className="font-mono">
-                    {confirmDeleteTx.amount < 0 ? '-' : '+'}${Math.abs(confirmDeleteTx.amount).toLocaleString()}
+                    {formatMoney(confirmDeleteTx.amount, { showPlus: confirmDeleteTx.amount >= 0 })}
                   </span>
                   )?
                   {confirmDeleteTx.imageUrl && ' Its attached receipt will also be permanently removed.'}

@@ -104,6 +104,7 @@ app.use('/api', limiter);
 app.use('/api/transaction', ensureDB, require('./routes/transaction'));
 app.use('/api/stats', ensureDB, require('./routes/stats'));
 app.use('/api/wallets', ensureDB, require('./routes/wallet'));
+app.use('/api/preferences', ensureDB, require('./routes/preference'));
 app.use('/api/upload', uploadRoutes);
 
 // Catch-all JSON 404 for unknown API endpoints

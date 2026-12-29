@@ -10,12 +10,15 @@ const roundMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
 router.get('/', requireApiAuth, async (req, res) => {
   try {
     const userId = req.userId;
-    const walletFilter = getWalletFilter(req.query.wallet);
+    const requestedWallet =
+      typeof req.query.wallet === 'string' ? req.query.wallet.trim().toLowerCase() : '';
+    const isAllWallets = requestedWallet === 'all' || requestedWallet === 'overview';
 
-    const transactions = await Transaction.find({
-      wallet: walletFilter,
-      userId: userId
-    }).sort({ date: -1, createdAt: -1 });
+    const query = isAllWallets
+      ? { userId }
+      : { wallet: getWalletFilter(req.query.wallet), userId };
+
+    const transactions = await Transaction.find(query).sort({ date: -1, createdAt: -1 });
 
     // 1. CASH BALANCE (Liquid)
     const rawCashBalance = transactions.reduce((acc, item) => {

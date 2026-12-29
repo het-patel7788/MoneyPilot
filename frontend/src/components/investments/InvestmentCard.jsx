@@ -4,17 +4,19 @@ import { History, X, CheckCircle, Loader, FileText, Clock, ChevronDown, AlertTri
 import useAxios from '../../api/axios';
 import { formatDate } from '../../utils/formatDate';
 import { roundMoney } from '../../utils/ledgerHelpers';
+import { useCurrency } from '../../context/CurrencyContext';
 import ReceiptLightbox from '../common/ReceiptLightbox';
 
 const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
   const axios = useAxios();
+  const { currencyConfig, formatMoney } = useCurrency();
   const [currentVal, setCurrentVal] = useState('');
   const [isExpanded, setIsExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showReceipt, setShowReceipt] = useState(false);
 
-  // Source of Truth: Dollar Amount (always rounded to 2 decimals)
+  // Source of Truth: Withdraw Amount (always rounded to 2 decimals)
   const [exitAmount, setExitAmount] = useState(0);
 
   const investedAmount = Math.abs(transaction.amount);
@@ -59,12 +61,15 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
 
   const getStrategyText = () => {
     if (exitAmount <= 0) return "Adjust slider or type amount to decide strategy.";
-    if (exitAmount >= currentTotal) return `Full Exit. Converting $${currentTotal.toLocaleString()} to Cash.`;
-    if (Math.abs(exitAmount - investedAmount) < 10) return `Risk-Free Mode. Recovering exactly your original $${investedAmount.toLocaleString()}.`;
-    return `Withdrawing $${exitAmount.toLocaleString()}. Leaving $${remainingAmount.toLocaleString()} active.`;
+    if (exitAmount >= currentTotal) return `Full Exit. Converting ${formatMoney(currentTotal)} to Cash.`;
+    const riskFreeTolerance = Math.max(1, investedAmount * 0.01);
+    if (Math.abs(exitAmount - investedAmount) <= riskFreeTolerance) {
+      return `Risk-Free Mode. Recovering your original ${formatMoney(investedAmount)}.`;
+    }
+    return `Withdrawing ${formatMoney(exitAmount)}. Leaving ${formatMoney(remainingAmount)} active.`;
   };
 
-  // --- EXECUTE STRATEGY (NORMAL OR $0 WRITE-OFF) ---
+  // --- EXECUTE STRATEGY (NORMAL OR 0 WRITE-OFF) ---
   const handleExecute = async () => {
     if (loading || !hasValidInput) return;
     if (!isZeroWriteOff && (exitAmount <= 0 || currentTotal <= 0)) return;
@@ -147,7 +152,7 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
           <div className="flex-1 space-y-1">
             <label className="text-[10px] text-slate-400 uppercase font-bold tracking-widest block">Invested</label>
             <div className="p-3 bg-slate-900/50 rounded-xl border border-white/5 text-slate-300 font-mono text-base font-bold">
-              ${investedAmount.toLocaleString()}
+              {formatMoney(investedAmount)}
             </div>
           </div>
 
@@ -172,12 +177,12 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
                 </motion.span>
               )}
             </div>
-            <div className={`relative p-3 bg-slate-900 rounded-xl border transition-all duration-300 ${
+            <div className={`flex items-center gap-1.5 p-3 bg-slate-900 rounded-xl border transition-all duration-300 ${
               hasValidInput
                 ? isProfit ? 'border-emerald-500/50 shadow-[0_0_15px_rgba(16,185,129,0.1)]' : 'border-red-500/50'
                 : 'border-indigo-500/30'
             }`}>
-              <span className="absolute left-3 top-3.5 text-slate-500 font-mono">$</span>
+              <span className="text-slate-500 font-mono shrink-0">{currencyConfig.shortSymbol}</span>
               <input
                 type="number"
                 min="0"
@@ -192,7 +197,7 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
                 }}
                 disabled={isExpanded || loading}
                 placeholder="enter current value..."
-                className="w-full bg-transparent pl-5 font-mono text-base font-bold text-white outline-none"
+                className="w-full bg-transparent font-mono text-base font-bold text-white outline-none"
               />
             </div>
           </div>
@@ -245,7 +250,7 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
                       <div>
                         <p className="text-sm font-bold text-rose-300">Write Off as 100% Loss?</p>
                         <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                          This closes <strong>{transaction.text}</strong> with <strong>$0</strong> cash returned and moves it to the Closed archive.
+                          This closes <strong>{transaction.text}</strong> with <strong>{formatMoney(0)}</strong> cash returned and moves it to the Closed archive.
                         </p>
                       </div>
                     </div>
@@ -256,7 +261,7 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
                       className="w-full py-3 sm:py-4 rounded-xl font-bold flex items-center justify-center gap-2 transition-all bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-500/20 disabled:opacity-50"
                     >
                       {loading ? <Loader className="animate-spin" size={18} /> : <CheckCircle size={18} />}
-                      <span className="text-sm sm:text-base">{loading ? 'Closing Position...' : 'Confirm Write-Off ($0)'}</span>
+                      <span className="text-sm sm:text-base">{loading ? 'Closing Position...' : `Confirm Write-Off (${formatMoney(0)})`}</span>
                     </button>
                   </div>
                 ) : (
@@ -281,8 +286,8 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
                       {/* 1. WITHDRAW INPUT */}
                       <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
                         <label className="text-[9px] sm:text-[10px] text-emerald-400 font-bold uppercase tracking-widest block mb-1">Withdraw Amount</label>
-                        <div className="relative">
-                          <span className="absolute left-0 text-emerald-500 font-bold">$</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-emerald-500 font-bold shrink-0">{currencyConfig.shortSymbol}</span>
                           <input
                             type="number"
                             min="0"
@@ -291,7 +296,7 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
                             value={exitAmount > 0 ? exitAmount : ''}
                             onChange={handleAmountChange}
                             placeholder="0"
-                            className="w-full bg-transparent pl-3.5 text-white font-bold text-sm sm:text-base outline-none"
+                            className="w-full bg-transparent text-white font-bold text-sm sm:text-base outline-none"
                           />
                         </div>
                       </div>
@@ -300,7 +305,7 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
                       <div className="bg-slate-800/50 border border-white/5 rounded-xl p-3">
                         <label className="text-[9px] sm:text-[10px] text-slate-400 font-bold uppercase tracking-widest block mb-1">Left Active</label>
                         <div className="text-slate-300 font-bold text-sm sm:text-base">
-                          ${remainingAmount.toLocaleString()}
+                          {formatMoney(remainingAmount)}
                         </div>
                       </div>
                     </div>

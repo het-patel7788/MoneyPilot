@@ -6,7 +6,7 @@ import {
   ArrowLeft,
   Calendar,
   FileText,
-  DollarSign,
+  Coins,
   Activity,
   TrendingUp,
   Wallet,
@@ -18,7 +18,9 @@ import {
 } from 'lucide-react';
 import useAxios from '../api/axios';
 import { formatDate, formatDateTime } from '../utils/formatDate';
+import { formatExitText } from '../utils/currency';
 import { roundMoney, toLocalDateInput, getDescendants } from '../utils/ledgerHelpers';
+import { useCurrency } from '../context/CurrencyContext';
 import ReceiptLightbox from '../components/common/ReceiptLightbox';
 import {
   EditRootModal,
@@ -34,6 +36,7 @@ const InvestmentDetails = () => {
   const navigate = useNavigate();
   const { isLoaded, isSignedIn } = useAuth();
   const securedAxios = useAxios();
+  const { currency, formatMoney, refreshPreferences } = useCurrency();
 
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -212,12 +215,14 @@ const InvestmentDetails = () => {
 
   const getWalletInvestmentsPath = () => {
     const w = (rootTx?.wallet || 'personal').toLowerCase();
-    return w === 'personal' || w === 'home' ? '/?view=investments' : `/${w}?view=investments`;
+    const slug = w === 'home' ? 'personal' : w;
+    return `/${slug}?view=investments`;
   };
 
   const getWalletHistoryPath = () => {
     const w = (rootTx?.wallet || 'personal').toLowerCase();
-    return w === 'personal' || w === 'home' ? '/?view=history' : `/${w}?view=history`;
+    const slug = w === 'home' ? 'personal' : w;
+    return `/${slug}?view=history`;
   };
 
   // --- OPEN EDIT ROOT MODAL ---
@@ -362,7 +367,7 @@ const InvestmentDetails = () => {
 
     const isWriteOff = validExitTotal === 0 && exitWithdrawAmount === 0;
     if (!isWriteOff && exitWithdrawAmount <= 0) {
-      setModalError('Withdraw amount must be greater than 0 unless writing off at $0.');
+      setModalError(`Withdraw amount must be greater than 0 unless writing off at ${formatMoney(0)}.`);
       return;
     }
 
@@ -415,6 +420,7 @@ const InvestmentDetails = () => {
     try {
       await securedAxios.delete(`/api/transaction/investment/${rootTx._id}/family`);
       setDeleteFamilyOpen(false);
+      refreshPreferences();
       navigate(getWalletHistoryPath(), { replace: true });
     } catch (err) {
       console.error('Failed to delete investment family:', err);
@@ -550,10 +556,10 @@ const InvestmentDetails = () => {
             {viewMode === 'previous' ? 'Previous Original Principal' : 'Original Principal'}
           </p>
           <p className="text-3xl md:text-4xl font-bold text-white mt-1 md:mt-2 relative z-10">
-            ${activeStats.invested.toLocaleString()}
+            {formatMoney(activeStats.invested)}
           </p>
           <div className="absolute -right-4 -bottom-4 md:-right-6 md:-bottom-6 text-slate-800 opacity-20 group-hover:opacity-30 transition-opacity">
-            <DollarSign size={80} className="md:w-[100px] md:h-[100px]" />
+            <Coins size={80} className="md:w-[100px] md:h-[100px]" />
           </div>
         </div>
 
@@ -565,7 +571,7 @@ const InvestmentDetails = () => {
               {viewMode === 'previous' ? 'Status Before Rollback' : 'Current Status'}
             </p>
             <div className={`px-2.5 py-1 rounded-lg text-[10px] md:text-xs font-bold border ${activeStats.isProfit ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 'bg-rose-500/10 border-rose-500/20 text-rose-400'}`}>
-              Net: {activeStats.isProfit ? '+' : ''}${activeStats.netResult.toLocaleString()}
+              Net: {formatMoney(activeStats.netResult, { showPlus: true })}
             </div>
           </div>
 
@@ -573,14 +579,14 @@ const InvestmentDetails = () => {
             <div className="sm:pr-6 border-b sm:border-b-0 sm:border-r border-white/10 pb-4 sm:pb-0">
               <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Cash Out</p>
               <p className="text-xl md:text-2xl font-bold text-emerald-400 flex items-center gap-1.5">
-                <TrendingUp size={16} className="md:w-[18px] md:h-[18px]" /> ${activeStats.returned.toLocaleString()}
+                <TrendingUp size={16} className="md:w-[18px] md:h-[18px]" /> {formatMoney(activeStats.returned)}
               </p>
             </div>
 
             <div className="sm:pl-6">
               <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Active Assets</p>
               <p className="text-xl md:text-2xl font-bold text-blue-400 flex items-center gap-1.5">
-                <Wallet size={16} className="md:w-[18px] md:h-[18px]" /> ${activeStats.currentValue.toLocaleString()}
+                <Wallet size={16} className="md:w-[18px] md:h-[18px]" /> {formatMoney(activeStats.currentValue)}
               </p>
             </div>
           </div>
@@ -605,6 +611,7 @@ const InvestmentDetails = () => {
               const isExit = evt.eventType === 'exit';
               const isActive = evt.eventType === 'active';
               const isEventLoss = evt.exitOutcome === 'loss' || (evt.text && evt.text.includes('Strategy Loss'));
+              const displayText = isExit ? formatExitText(evt, currency) : evt.text;
 
               let borderColor = 'border-slate-800 bg-slate-900/40';
               let dotColor = 'bg-slate-600';
@@ -644,14 +651,14 @@ const InvestmentDetails = () => {
                         <p className="text-[9px] md:text-[10px] font-bold uppercase tracking-widest mb-1.5 text-amber-300/80">
                           {title}
                         </p>
-                        <h4 className="text-white font-medium text-base md:text-lg leading-tight break-words">{evt.text}</h4>
+                        <h4 className="text-white font-medium text-base md:text-lg leading-tight break-words">{displayText}</h4>
                         <div className="flex items-center gap-3 mt-2 text-[10px] md:text-xs text-slate-400 font-mono">
                           <span>{formatDate(evt.date)}</span>
                         </div>
                       </div>
                       <div className="text-left sm:text-right shrink-0 mt-2 sm:mt-0 pt-3 sm:pt-0 border-t border-white/5 sm:border-0">
                         <p className={`text-lg md:text-xl font-mono font-bold ${amountColor}`}>
-                          {isExit ? '+' : ''}${Math.abs(evt.amount).toLocaleString()}
+                          {formatMoney(Math.abs(evt.amount), { showPlus: isExit })}
                         </p>
                       </div>
                     </div>
@@ -668,6 +675,7 @@ const InvestmentDetails = () => {
               const isRoot = !tx.parentId && tx.type === 'investment';
               const isActive = tx.status !== 'closed' && (tx.type === 'investment' || tx.category === 'Investment');
               const isEventLoss = tx.exitOutcome === 'loss' || (tx.text && tx.text.includes('Strategy Loss'));
+              const displayText = isExit ? formatExitText(tx, currency) : tx.text;
 
               let borderColor = 'border-slate-800';
               let dotColor = 'bg-slate-800';
@@ -719,7 +727,7 @@ const InvestmentDetails = () => {
                         <p className={`text-[9px] md:text-[10px] font-bold uppercase tracking-widest mb-1 md:mb-1.5 ${labelColor}`}>
                           {title}
                         </p>
-                        <h4 className="text-white font-medium text-base md:text-lg leading-tight break-words">{tx.text}</h4>
+                        <h4 className="text-white font-medium text-base md:text-lg leading-tight break-words">{displayText}</h4>
                         <div className="flex flex-wrap items-center gap-3 mt-1.5 md:mt-2 text-[10px] md:text-xs text-slate-400 font-mono">
                           <span>{formatDate(tx.date || tx.createdAt)}</span>
                           {isRoot && (
@@ -732,7 +740,7 @@ const InvestmentDetails = () => {
 
                       <div className="text-left sm:text-right shrink-0 mt-2 sm:mt-0 pt-3 sm:pt-0 border-t border-white/5 sm:border-0">
                         <p className={`text-lg md:text-xl font-mono font-bold ${amountColor}`}>
-                          {isExit ? '+' : ''}${Math.abs(tx.amount).toLocaleString()}
+                          {formatMoney(Math.abs(tx.amount), { showPlus: isExit })}
                         </p>
                       </div>
                     </div>

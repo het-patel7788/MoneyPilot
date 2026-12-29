@@ -5,17 +5,26 @@ const Wallet = require('../models/Wallet');
 const Transaction = require('../models/Transaction');
 const { deleteReceiptByUrl } = require('../utils/cloudinary');
 
-const MAX_WALLETS = 7;
+const MAX_WALLETS = 8;
 
 const DEFAULT_WALLETS = [
   {
     slug: 'home',
-    label: 'Overview',
+    label: 'Home',
     iconName: 'Home',
     color: 'text-emerald-400',
     bg: 'bg-emerald-500/10',
     isDefault: true,
     order: 0
+  },
+  {
+    slug: 'personal',
+    label: 'Personal',
+    iconName: 'User',
+    color: 'text-teal-400',
+    bg: 'bg-teal-500/10',
+    isDefault: true,
+    order: 1
   },
   {
     slug: 'business',
@@ -24,7 +33,7 @@ const DEFAULT_WALLETS = [
     color: 'text-blue-400',
     bg: 'bg-blue-500/10',
     isDefault: true,
-    order: 1
+    order: 2
   },
   {
     slug: 'travel',
@@ -33,12 +42,14 @@ const DEFAULT_WALLETS = [
     color: 'text-purple-400',
     bg: 'bg-purple-500/10',
     isDefault: true,
-    order: 2
+    order: 3
   }
 ];
 
 const RESERVED_SLUGS = new Set([
   'home',
+  'overview',
+  'all',
   'personal',
   'business',
   'travel',
@@ -78,13 +89,19 @@ const formatWallet = (w) => ({
 });
 
 const ensureUserWallets = async (userId) => {
-  const ops = DEFAULT_WALLETS.map((w) => ({
-    updateOne: {
-      filter: { userId, slug: w.slug },
-      update: { $setOnInsert: { ...w, userId } },
-      upsert: true
-    }
-  }));
+  const ops = DEFAULT_WALLETS.map((w) => {
+    const { order, label, ...rest } = w;
+    return {
+      updateOne: {
+        filter: { userId, slug: w.slug },
+        update: {
+          $setOnInsert: { ...rest, userId },
+          $set: { order, label }
+        },
+        upsert: true
+      }
+    };
+  });
 
   // Also register any pre-existing custom wallets found in this user's transactions
   const existingTxWallets = await Transaction.distinct('wallet', { userId });
@@ -160,7 +177,7 @@ router.post('/', requireApiAuth, async (req, res) => {
 
     const count = await Wallet.countDocuments({ userId });
     if (count >= MAX_WALLETS) {
-      return res.status(400).json({ success: false, error: `Limit reached (Max ${MAX_WALLETS} wallets).` });
+      return res.status(400).json({ success: false, error: `Limit reached (Max ${MAX_WALLETS - 1} wallets).` });
     }
 
     const exists = await Wallet.findOne({ userId, slug });
