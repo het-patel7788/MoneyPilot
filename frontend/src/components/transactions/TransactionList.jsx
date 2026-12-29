@@ -10,7 +10,6 @@ import {
   Zap,
   MoreVertical,
   FileText,
-  X,
   Lock,
   TrendingUp,
   TrendingDown,
@@ -20,6 +19,7 @@ import {
   Loader
 } from 'lucide-react';
 import { formatDate } from '../../utils/formatDate';
+import ReceiptLightbox from '../common/ReceiptLightbox';
 
 const TransactionList = ({ transactions, onDelete, onEdit }) => {
   const navigate = useNavigate();
@@ -57,7 +57,6 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
         setOpenMenuId(null);
-        setViewImageUrl(null);
         if (!deleting) setConfirmDeleteTx(null);
       }
     };
@@ -443,27 +442,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
       )}
 
       {/* RECEIPT LIGHTBOX */}
-      {viewImageUrl && ReactDOM.createPortal(
-        <div
-          className="fixed inset-0 z-[99999] bg-black/95 backdrop-blur-xl flex items-center justify-center p-8 animate-in fade-in duration-200"
-          onClick={() => setViewImageUrl(null)}
-        >
-          <button
-            onClick={() => setViewImageUrl(null)}
-            className="absolute top-8 right-8 text-slate-400 hover:text-white transition-colors bg-white/10 p-3 rounded-full hover:bg-white/20 z-50"
-          >
-            <X size={24} />
-          </button>
-
-          <img
-            src={viewImageUrl}
-            alt="Receipt"
-            className="max-w-full max-h-full rounded-lg shadow-2xl border border-white/10 object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>,
-        document.body
-      )}
+      <ReceiptLightbox imageUrl={viewImageUrl} onClose={() => setViewImageUrl(null)} />
     </>
   );
 };

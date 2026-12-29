@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { History, X, CheckCircle, Loader, FileText, Clock, ChevronDown, AlertTriangle } from 'lucide-react';
-import ReactDOM from 'react-dom';
 import useAxios from '../../api/axios';
 import { formatDate } from '../../utils/formatDate';
-
-const roundMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
+import { roundMoney } from '../../utils/ledgerHelpers';
+import ReceiptLightbox from '../common/ReceiptLightbox';
 
 const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
   const axios = useAxios();
@@ -17,15 +16,6 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
 
   // Source of Truth: Dollar Amount (always rounded to 2 decimals)
   const [exitAmount, setExitAmount] = useState(0);
-
-  useEffect(() => {
-    if (!showReceipt) return;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') setShowReceipt(false);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showReceipt]);
 
   const investedAmount = Math.abs(transaction.amount);
   const parsedCurrent = parseFloat(currentVal);
@@ -332,27 +322,10 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
       </motion.div>
 
       {/* RECEIPT POPUP */}
-      {showReceipt && ReactDOM.createPortal(
-        <div
-          className="fixed inset-0 z-[99999] bg-black/95 backdrop-blur-xl flex items-center justify-center p-4 sm:p-8 animate-in fade-in duration-200"
-          onClick={() => setShowReceipt(false)}
-        >
-          <button
-            onClick={() => setShowReceipt(false)}
-            className="absolute top-6 right-6 sm:top-8 sm:right-8 text-slate-400 hover:text-white transition-colors bg-white/10 p-3 rounded-full hover:bg-white/20 z-50"
-          >
-            <X size={24} />
-          </button>
-
-          <img
-            src={transaction.imageUrl}
-            alt="Receipt"
-            className="max-w-full max-h-[85vh] rounded-lg shadow-2xl border border-white/10 object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>,
-        document.body
-      )}
+      <ReceiptLightbox
+        imageUrl={showReceipt ? transaction.imageUrl : null}
+        onClose={() => setShowReceipt(false)}
+      />
     </>
   );
 };

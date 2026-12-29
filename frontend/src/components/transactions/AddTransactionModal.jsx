@@ -6,34 +6,9 @@ import useAxios from '../../api/axios';
 import axios from 'axios'; // Regular axios for external APIs (Cloudinary)
 import { X, TrendingUp, TrendingDown, PiggyBank, Calendar, Tag, FileText, Wallet, Paperclip, Loader, CheckCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { roundMoney, toLocalDateInput, localDateInputToISO } from '../../utils/ledgerHelpers';
 
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-
-// Format a Date or ISO string into local YYYY-MM-DD (avoids UTC off-by-one shifts in IST)
-const toLocalDateInput = (value) => {
-  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return value;
-  }
-  const d = value ? new Date(value) : new Date();
-  if (Number.isNaN(d.getTime())) {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  }
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-// Convert a local YYYY-MM-DD string to a noon-local ISO string so its calendar date never shifts across timezones
-const localDateInputToISO = (dateStr) => {
-  const parts = String(dateStr || '').split('-').map(Number);
-  if (parts.length !== 3 || parts.some(Number.isNaN)) {
-    return new Date().toISOString();
-  }
-  const [year, month, day] = parts;
-  return new Date(year, month - 1, day, 12, 0, 0).toISOString();
-};
 
 const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editData }) => {
   const { isSignedIn } = useAuth();
@@ -216,7 +191,7 @@ const AddTransactionModal = ({ isOpen, onClose, onSuccess, activeWallet, editDat
       const resolvedWallet = (editData && editData.wallet) ? editData.wallet : activeWallet;
       const targetWallet = resolvedWallet === 'home' ? 'personal' : resolvedWallet;
 
-      let finalAmount = Math.round(Math.abs(parsedAmount) * 100) / 100;
+      let finalAmount = roundMoney(Math.abs(parsedAmount));
       if (type === 'expense') finalAmount = -finalAmount;
 
       // Local-timezone-safe Date Handling

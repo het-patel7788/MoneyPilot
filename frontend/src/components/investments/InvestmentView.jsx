@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import ReactDOM from 'react-dom';
-import { ArrowLeft, PieChart, TrendingUp, Archive, Swords, FileText, Clock, ArrowRight, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, PieChart, TrendingUp, Archive, Swords, FileText, Clock, ArrowRight } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import InvestmentCard from './InvestmentCard';
 import { formatDate } from '../../utils/formatDate';
+import { roundMoney } from '../../utils/ledgerHelpers';
+import ReceiptLightbox from '../common/ReceiptLightbox';
 
 const ClosedRow = ({ tx, allData, onOpenLedger, onViewReceipt }) => {
   const rootId = tx.rootId || tx._id;
@@ -17,11 +18,11 @@ const ClosedRow = ({ tx, allData, onOpenLedger, onViewReceipt }) => {
 
   const originalPrincipal = rootTx ? Math.abs(rootTx.amount) : 0;
 
-  const totalReturned = Math.round(
+  const totalReturned = roundMoney(
     family
       .filter(t => t.type === 'income')
-      .reduce((acc, t) => acc + Math.abs(t.amount), 0) * 100
-  ) / 100;
+      .reduce((acc, t) => acc + Math.abs(t.amount), 0)
+  );
 
   const profit = totalReturned - originalPrincipal;
   const isProfit = profit >= 0;
@@ -105,15 +106,6 @@ const InvestmentView = ({ transactions, walletType, onRefresh }) => {
   const [activeTab, setActiveTab] = useState('active');
   const [viewReceiptUrl, setViewReceiptUrl] = useState(null);
 
-  useEffect(() => {
-    if (!viewReceiptUrl) return;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') setViewReceiptUrl(null);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [viewReceiptUrl]);
-
   // 1. IDENTIFY ACTIVE CHAINS
   const activeInvestments = transactions.filter(t =>
     (t.category === 'Investment' || t.type === 'investment') && t.status !== 'closed'
@@ -144,9 +136,9 @@ const InvestmentView = ({ transactions, walletType, onRefresh }) => {
     }
   });
 
-  const totalInvested = Math.round(
-    activeInvestments.reduce((acc, t) => acc + Math.abs(t.amount), 0) * 100
-  ) / 100;
+  const totalInvested = roundMoney(
+    activeInvestments.reduce((acc, t) => acc + Math.abs(t.amount), 0)
+  );
 
   const getBackLink = () => {
     const basePath = walletType === 'home' ? '/' : `/${walletType}`;
@@ -272,27 +264,10 @@ const InvestmentView = ({ transactions, walletType, onRefresh }) => {
       </div>
 
       {/* IN-APP RECEIPT LIGHTBOX */}
-      {viewReceiptUrl && ReactDOM.createPortal(
-        <div
-          className="fixed inset-0 z-[99999] bg-black/95 backdrop-blur-xl flex items-center justify-center p-4 sm:p-8 animate-in fade-in duration-200"
-          onClick={() => setViewReceiptUrl(null)}
-        >
-          <button
-            onClick={() => setViewReceiptUrl(null)}
-            className="absolute top-6 right-6 sm:top-8 sm:right-8 text-slate-400 hover:text-white transition-colors bg-white/10 p-3 rounded-full hover:bg-white/20 z-50"
-          >
-            <X size={24} />
-          </button>
-
-          <img
-            src={viewReceiptUrl}
-            alt="Receipt"
-            className="max-w-full max-h-[85vh] rounded-lg shadow-2xl border border-white/10 object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>,
-        document.body
-      )}
+      <ReceiptLightbox
+        imageUrl={viewReceiptUrl}
+        onClose={() => setViewReceiptUrl(null)}
+      />
 
     </div>
   );
