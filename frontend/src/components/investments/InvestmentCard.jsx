@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { History, X, CheckCircle, Loader, FileText, Clock, ChevronDown } from 'lucide-react';
+import { History, X, CheckCircle, Loader, FileText, Clock, ChevronDown, AlertTriangle } from 'lucide-react';
 import ReactDOM from 'react-dom';
 import useAxios from '../../api/axios';
+import { formatDate } from '../../utils/formatDate';
 
 const roundMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
 
@@ -12,20 +13,29 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  // Only state for VIEWING the original receipt
   const [showReceipt, setShowReceipt] = useState(false);
 
   // Source of Truth: Dollar Amount (always rounded to 2 decimals)
   const [exitAmount, setExitAmount] = useState(0);
 
+  useEffect(() => {
+    if (!showReceipt) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setShowReceipt(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showReceipt]);
+
   const investedAmount = Math.abs(transaction.amount);
   const parsedCurrent = parseFloat(currentVal);
-  const currentTotal = Number.isFinite(parsedCurrent) && parsedCurrent > 0 ? roundMoney(parsedCurrent) : 0;
+  const hasValidInput = currentVal !== '' && Number.isFinite(parsedCurrent) && parsedCurrent >= 0;
+  const currentTotal = hasValidInput ? roundMoney(parsedCurrent) : 0;
+  const isZeroWriteOff = hasValidInput && currentTotal === 0;
 
   // Profit Logic
   const profit = roundMoney(currentTotal - investedAmount);
-  const percent = currentTotal > 0 && investedAmount > 0
+  const percent = hasValidInput && investedAmount > 0
     ? ((profit / investedAmount) * 100).toFixed(1)
     : '0.0';
   const isProfit = profit >= 0;
@@ -64,17 +74,20 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
     return `Withdrawing $${exitAmount.toLocaleString()}. Leaving $${remainingAmount.toLocaleString()} active.`;
   };
 
-  // --- EXECUTE STRATEGY ---
+  // --- EXECUTE STRATEGY (NORMAL OR $0 WRITE-OFF) ---
   const handleExecute = async () => {
-    if (exitAmount <= 0 || currentTotal <= 0 || loading) return;
+    if (loading || !hasValidInput) return;
+    if (!isZeroWriteOff && (exitAmount <= 0 || currentTotal <= 0)) return;
+
     setLoading(true);
     setError('');
     try {
       await axios.post('/api/transaction/withdraw', {
         originalId: transaction._id,
-        withdrawAmount: exitAmount,
-        remainingAmount: remainingAmount,
-        totalValue: currentTotal
+        withdrawAmount: isZeroWriteOff ? 0 : exitAmount,
+        remainingAmount: isZeroWriteOff ? 0 : remainingAmount,
+        totalValue: isZeroWriteOff ? 0 : currentTotal,
+        isWriteOff: isZeroWriteOff
       });
 
       setIsExpanded(false);
@@ -104,7 +117,7 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
               {transaction.parentId && <History size={14} className="text-slate-500 shrink-0" />}
             </h3>
             <p className="text-indigo-300/60 text-[10px] sm:text-xs uppercase tracking-wider font-semibold mt-0.5">
-              {new Date(transaction.date).toLocaleDateString()}
+              {formatDate(transaction.date)}
             </p>
           </div>
 
@@ -120,11 +133,11 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
               </button>
             )}
 
-            {/* 2. HISTORY BUTTON */}
+            {/* 2. HISTORY / MANAGE BUTTON */}
             <button
               onClick={onViewHistory}
               className="p-1.5 sm:p-2 rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 hover:bg-indigo-500/30 transition-colors"
-              title="View Full Lifecycle Timeline"
+              title="View Full Lifecycle & Manage Investment"
             >
               <Clock size={14} />
             </button>
@@ -150,14 +163,14 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
 
           {/* Connector — desktop only */}
           <div className="hidden sm:flex items-center pb-3">
-            <div className={`h-[2px] w-6 transition-colors duration-500 ${currentTotal > 0 ? (isProfit ? 'bg-emerald-500' : 'bg-red-500') : 'bg-slate-700'}`} />
+            <div className={`h-[2px] w-6 transition-colors duration-500 ${hasValidInput ? (isProfit ? 'bg-emerald-500' : 'bg-red-500') : 'bg-slate-700'}`} />
           </div>
 
           {/* Current Value Box */}
           <div className="flex-1 space-y-1">
             <div className="flex items-center justify-between">
               <label className="text-[10px] text-indigo-400 uppercase font-bold tracking-widest">Current Value</label>
-              {currentTotal > 0 && (
+              {hasValidInput && (
                 <motion.span
                   initial={{ opacity: 0, scale: 0.8 }}
                   animate={{ opacity: 1, scale: 1 }}
@@ -170,14 +183,14 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
               )}
             </div>
             <div className={`relative p-3 bg-slate-900 rounded-xl border transition-all duration-300 ${
-              currentTotal > 0
+              hasValidInput
                 ? isProfit ? 'border-emerald-500/50 shadow-[0_0_15px_rgba(16,185,129,0.1)]' : 'border-red-500/50'
                 : 'border-indigo-500/30'
             }`}>
               <span className="absolute left-3 top-3.5 text-slate-500 font-mono">$</span>
               <input
                 type="number"
-                min="0.01"
+                min="0"
                 step="0.01"
                 value={currentVal}
                 onChange={(e) => {
@@ -198,19 +211,21 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
           <div className="sm:pb-0">
             <button
               onClick={() => { setIsExpanded(!isExpanded); setError(''); }}
-              disabled={currentTotal <= 0 || loading}
+              disabled={!hasValidInput || loading}
               className={`w-full sm:w-auto px-5 py-3 flex justify-center items-center gap-2 rounded-xl transition-all duration-300 font-bold text-sm ${
-                currentTotal > 0
+                hasValidInput
                   ? isExpanded
                     ? 'bg-indigo-500 text-white'
-                    : 'bg-white text-indigo-900 hover:brightness-110 active:scale-95'
+                    : isZeroWriteOff
+                      ? 'bg-rose-600 text-white hover:bg-rose-500 active:scale-95'
+                      : 'bg-white text-indigo-900 hover:brightness-110 active:scale-95'
                   : 'bg-slate-800 text-slate-600 cursor-not-allowed'
               }`}
             >
               {isExpanded ? <X size={18} /> : (
                 <>
-                  <span>Proceed</span>
-                  <ChevronDown size={16} className={currentTotal > 0 ? 'animate-bounce' : ''} />
+                  <span>{isZeroWriteOff ? 'Write Off' : 'Proceed'}</span>
+                  <ChevronDown size={16} className={hasValidInput ? 'animate-bounce' : ''} />
                 </>
               )}
             </button>
@@ -233,58 +248,83 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
                   </div>
                 )}
 
-                <div className="text-center px-2">
-                  <p className="text-indigo-300 text-xs sm:text-sm font-medium animate-pulse">{getStrategyText()}</p>
-                </div>
+                {isZeroWriteOff ? (
+                  <div className="space-y-4">
+                    <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-3">
+                      <AlertTriangle size={20} className="text-rose-400 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-sm font-bold text-rose-300">Write Off as 100% Loss?</p>
+                        <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                          This closes <strong>{transaction.text}</strong> with <strong>$0</strong> cash returned and moves it to the Closed archive.
+                        </p>
+                      </div>
+                    </div>
 
-                <div className="px-1 sm:px-2">
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    value={sliderPercent}
-                    onChange={handleSliderChange}
-                    className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-indigo-500"
-                  />
-                </div>
+                    <button
+                      onClick={handleExecute}
+                      disabled={loading}
+                      className="w-full py-3 sm:py-4 rounded-xl font-bold flex items-center justify-center gap-2 transition-all bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-500/20 disabled:opacity-50"
+                    >
+                      {loading ? <Loader className="animate-spin" size={18} /> : <CheckCircle size={18} />}
+                      <span className="text-sm sm:text-base">{loading ? 'Closing Position...' : 'Confirm Write-Off ($0)'}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-center px-2">
+                      <p className="text-indigo-300 text-xs sm:text-sm font-medium animate-pulse">{getStrategyText()}</p>
+                    </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                  {/* 1. WITHDRAW INPUT */}
-                  <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
-                    <label className="text-[9px] sm:text-[10px] text-emerald-400 font-bold uppercase tracking-widest block mb-1">Withdraw Amount</label>
-                    <div className="relative">
-                      <span className="absolute left-0 text-emerald-500 font-bold">$</span>
+                    <div className="px-1 sm:px-2">
                       <input
-                        type="number"
+                        type="range"
                         min="0"
-                        max={currentTotal}
-                        step="0.01"
-                        value={exitAmount > 0 ? exitAmount : ''}
-                        onChange={handleAmountChange}
-                        placeholder="0"
-                        className="w-full bg-transparent pl-3.5 text-white font-bold text-sm sm:text-base outline-none"
+                        max="100"
+                        step="0.1"
+                        value={sliderPercent}
+                        onChange={handleSliderChange}
+                        className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-indigo-500"
                       />
                     </div>
-                  </div>
 
-                  {/* 2. LEFT ACTIVE */}
-                  <div className="bg-slate-800/50 border border-white/5 rounded-xl p-3">
-                    <label className="text-[9px] sm:text-[10px] text-slate-400 font-bold uppercase tracking-widest block mb-1">Left Active</label>
-                    <div className="text-slate-300 font-bold text-sm sm:text-base">
-                      ${remainingAmount.toLocaleString()}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                      {/* 1. WITHDRAW INPUT */}
+                      <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
+                        <label className="text-[9px] sm:text-[10px] text-emerald-400 font-bold uppercase tracking-widest block mb-1">Withdraw Amount</label>
+                        <div className="relative">
+                          <span className="absolute left-0 text-emerald-500 font-bold">$</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max={currentTotal}
+                            step="0.01"
+                            value={exitAmount > 0 ? exitAmount : ''}
+                            onChange={handleAmountChange}
+                            placeholder="0"
+                            className="w-full bg-transparent pl-3.5 text-white font-bold text-sm sm:text-base outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      {/* 2. LEFT ACTIVE */}
+                      <div className="bg-slate-800/50 border border-white/5 rounded-xl p-3">
+                        <label className="text-[9px] sm:text-[10px] text-slate-400 font-bold uppercase tracking-widest block mb-1">Left Active</label>
+                        <div className="text-slate-300 font-bold text-sm sm:text-base">
+                          ${remainingAmount.toLocaleString()}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
 
-                <button
-                  onClick={handleExecute}
-                  disabled={exitAmount <= 0 || loading}
-                  className={`w-full py-3 sm:py-4 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${exitAmount > 0 ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-lg shadow-emerald-500/20' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}`}
-                >
-                  {loading ? <Loader className="animate-spin" size={18} /> : <CheckCircle size={18} />}
-                  <span className="text-sm sm:text-base">{loading ? 'Executing Strategy...' : 'Confirm Strategy'}</span>
-                </button>
+                    <button
+                      onClick={handleExecute}
+                      disabled={exitAmount <= 0 || loading}
+                      className={`w-full py-3 sm:py-4 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${exitAmount > 0 ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-lg shadow-emerald-500/20' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}`}
+                    >
+                      {loading ? <Loader className="animate-spin" size={18} /> : <CheckCircle size={18} />}
+                      <span className="text-sm sm:text-base">{loading ? 'Executing Strategy...' : 'Confirm Strategy'}</span>
+                    </button>
+                  </>
+                )}
               </div>
             </motion.div>
           )}
@@ -297,7 +337,10 @@ const InvestmentCard = ({ transaction, onSuccess, onViewHistory }) => {
           className="fixed inset-0 z-[99999] bg-black/95 backdrop-blur-xl flex items-center justify-center p-4 sm:p-8 animate-in fade-in duration-200"
           onClick={() => setShowReceipt(false)}
         >
-          <button className="absolute top-6 right-6 sm:top-8 sm:right-8 text-slate-400 hover:text-white transition-colors bg-white/10 p-3 rounded-full hover:bg-white/20 z-50">
+          <button
+            onClick={() => setShowReceipt(false)}
+            className="absolute top-6 right-6 sm:top-8 sm:right-8 text-slate-400 hover:text-white transition-colors bg-white/10 p-3 rounded-full hover:bg-white/20 z-50"
+          >
             <X size={24} />
           </button>
 

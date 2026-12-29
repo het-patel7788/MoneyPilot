@@ -8,6 +8,27 @@ const rateLimit = require('express-rate-limit');
 const { clerkMiddleware } = require('@clerk/express');
 const uploadRoutes = require('./routes/uploadRoutes');
 
+// ==========================================
+// 0. STARTUP ENVIRONMENT VALIDATION
+// ==========================================
+
+const CRITICAL_ENV_VARS = ['MONGO_URI', 'CLERK_PUBLISHABLE_KEY', 'CLERK_SECRET_KEY'];
+const OPTIONAL_UPLOAD_ENV_VARS = ['CLOUD_NAME', 'CLOUD_API_KEY', 'CLOUD_API_SECRET'];
+
+const missingCriticalEnv = CRITICAL_ENV_VARS.filter((key) => !process.env[key]);
+const missingUploadEnv = OPTIONAL_UPLOAD_ENV_VARS.filter((key) => !process.env[key]);
+
+if (missingUploadEnv.length > 0) {
+  console.warn(`⚠️ Missing Cloudinary env var(s): ${missingUploadEnv.join(', ')}. Receipt uploads will fail.`);
+}
+
+if (missingCriticalEnv.length > 0) {
+  console.error(`🔥 Missing required env var(s): ${missingCriticalEnv.join(', ')}`);
+  if (require.main === module) {
+    process.exit(1);
+  }
+}
+
 const app = express();
 
 // Hide Express fingerprint and trust first proxy (Render/Railway/Vercel)
@@ -66,10 +87,18 @@ const limiter = rateLimit({
 });
 
 // ==========================================
-// 2. DATABASE CONNECTION (Cached + Retry Logic)
+// 2. DATABASE CONNECTION (Reconnect-Safe + Retry Logic)
 // ==========================================
 
 let dbPromise = null;
+
+mongoose.connection.on('disconnected', () => {
+  console.warn('⚠️ MongoDB disconnected. Will reconnect on next request.');
+});
+
+mongoose.connection.on('reconnected', () => {
+  console.log('✅ MongoDB reconnected');
+});
 
 const connectDB = async () => {
   if (mongoose.connection.readyState === 1) {
@@ -86,20 +115,24 @@ const connectDB = async () => {
 
     while (retries < maxRetries) {
       try {
-        await mongoose.connect(process.env.MONGO_URI);
+        await mongoose.connect(process.env.MONGO_URI, {
+          serverSelectionTimeoutMS: 10000
+        });
         console.log('✅ MongoDB Connected');
         return mongoose.connection;
       } catch (err) {
         retries++;
         console.error(`❌ Connection attempt ${retries} failed. Retrying in 5s...`);
         if (retries >= maxRetries) {
-          dbPromise = null;
           throw err;
         }
         await new Promise((res) => setTimeout(res, 5000));
       }
     }
-  })();
+  })().finally(() => {
+    // Always clear after settling so future disconnects trigger a fresh reconnect
+    dbPromise = null;
+  });
 
   return dbPromise;
 };
@@ -133,6 +166,14 @@ app.use('/api/transaction', ensureDB, require('./routes/transaction'));
 app.use('/api/stats', ensureDB, require('./routes/stats'));
 app.use('/api/wallets', ensureDB, require('./routes/wallet'));
 app.use('/api/upload', uploadRoutes);
+
+// Catch-all JSON 404 for unknown API endpoints
+app.use('/api', (req, res) => {
+  return res.status(404).json({
+    success: false,
+    error: `API route not found: ${req.method} ${req.originalUrl}`
+  });
+});
 
 // Global JSON error handler (handles CORS and malformed JSON cleanly)
 app.use((err, req, res, next) => {

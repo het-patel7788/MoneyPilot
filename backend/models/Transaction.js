@@ -1,5 +1,46 @@
 const mongoose = require('mongoose');
 
+const HistorySnapshotSchema = new mongoose.Schema(
+  {
+    eventType: {
+      type: String,
+      enum: ['root', 'exit', 'active'],
+      required: true
+    },
+    text: {
+      type: String,
+      required: true
+    },
+    amount: {
+      type: Number,
+      required: true
+    },
+    currentValue: {
+      type: Number,
+      default: 0
+    },
+    date: {
+      type: Date,
+      default: Date.now
+    },
+    exitOutcome: {
+      type: String,
+      enum: ['profit', 'loss', 'neutral', null],
+      default: null
+    },
+    status: {
+      type: String,
+      enum: ['active', 'closed'],
+      default: 'active'
+    },
+    category: {
+      type: String,
+      default: 'General'
+    }
+  },
+  { _id: false }
+);
+
 const TransactionSchema = new mongoose.Schema({
   userId: {
     type: String,
@@ -62,6 +103,15 @@ const TransactionSchema = new mongoose.Schema({
   imageUrl: {
     type: String,
     required: false
+  },
+  // 1-slot read-only backup captured on the root investment before a rollback
+  previousHistory: {
+    type: [HistorySnapshotSchema],
+    default: []
+  },
+  previousHistorySavedAt: {
+    type: Date,
+    default: null
   },
   createdAt: {
     type: Date,

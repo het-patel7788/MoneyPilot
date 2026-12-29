@@ -1,11 +1,118 @@
-import React, { useState } from 'react';
-import { ArrowLeft, PieChart, TrendingUp, Archive, Swords, FileText, Clock, ArrowRight } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import ReactDOM from 'react-dom';
+import { ArrowLeft, PieChart, TrendingUp, Archive, Swords, FileText, Clock, ArrowRight, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import InvestmentCard from './InvestmentCard';
+import { formatDate } from '../../utils/formatDate';
+
+const ClosedRow = ({ tx, allData, onOpenLedger, onViewReceipt }) => {
+  const rootId = tx.rootId || tx._id;
+  const family = allData.filter(t => t._id === rootId || t.rootId === rootId);
+
+  const sortedFamily = [...family].sort((a, b) => (a._id < b._id ? -1 : 1));
+  const rootTx =
+    sortedFamily.find(t => !t.parentId && t.type === 'investment') ||
+    sortedFamily.find(t => t._id === rootId) ||
+    sortedFamily[0];
+
+  const originalPrincipal = rootTx ? Math.abs(rootTx.amount) : 0;
+
+  const totalReturned = Math.round(
+    family
+      .filter(t => t.type === 'income')
+      .reduce((acc, t) => acc + Math.abs(t.amount), 0) * 100
+  ) / 100;
+
+  const profit = totalReturned - originalPrincipal;
+  const isProfit = profit >= 0;
+  const percent = originalPrincipal > 0 ? ((profit / originalPrincipal) * 100).toFixed(0) : 0;
+
+  return (
+    <div className="group bg-slate-900/50 border border-white/5 hover:border-white/10 p-3 sm:p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 transition-all">
+
+      {/* TOP/LEFT SECTION: Icon & Name & Mobile Actions */}
+      <div className="flex items-center justify-between w-full sm:w-auto">
+        <div className="flex items-center gap-3 min-w-0 pr-2">
+          <div className={`p-2.5 sm:p-3 rounded-full shrink-0 ${isProfit ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'}`}>
+            {isProfit ? <TrendingUp size={16} /> : <TrendingUp size={16} className="rotate-180" />}
+          </div>
+          <div className="min-w-0">
+            <h4 className="font-bold text-sm sm:text-base text-slate-200 truncate">{rootTx ? rootTx.text : tx.text}</h4>
+            <p className="text-[10px] sm:text-xs text-slate-500 truncate mt-0.5">
+              {formatDate(rootTx ? rootTx.date : tx.date)} • Mission Complete
+            </p>
+          </div>
+        </div>
+
+        {/* Mobile-Only Action Buttons */}
+        <div className="flex sm:hidden gap-1.5 shrink-0">
+          {rootTx && rootTx.imageUrl && (
+            <button
+              onClick={() => onViewReceipt(rootTx.imageUrl)}
+              className="p-1.5 bg-white/5 rounded-lg text-blue-400"
+              title="View Receipt"
+            >
+              <FileText size={14} />
+            </button>
+          )}
+          <button onClick={() => onOpenLedger(rootId)} className="p-1.5 bg-white/5 rounded-lg text-purple-400">
+            <Clock size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* BOTTOM/RIGHT SECTION: Performance Math */}
+      <div className="w-full sm:w-auto border-t border-white/5 pt-2.5 sm:border-0 sm:pt-0 flex items-center justify-between sm:justify-end gap-4">
+        <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold sm:hidden">Return</span>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 font-mono text-xs sm:text-sm">
+          <span className="text-slate-400 font-bold">${originalPrincipal.toLocaleString()}</span>
+          <ArrowRight size={12} className="text-slate-600 sm:w-[14px] sm:h-[14px]" />
+          <span className={`font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
+            ${totalReturned.toLocaleString()}
+          </span>
+          <span className={`font-bold ml-1 px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] ${isProfit ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
+            {isProfit ? '+' : ''}{percent}%
+          </span>
+        </div>
+      </div>
+
+      {/* Desktop-Only Action Buttons */}
+      <div className="hidden sm:flex items-center gap-2 shrink-0">
+        {rootTx && rootTx.imageUrl && (
+          <button
+            onClick={() => onViewReceipt(rootTx.imageUrl)}
+            className="p-2 bg-white/5 rounded-lg text-blue-400 hover:bg-blue-500/20 transition-colors"
+            title="View Receipt"
+          >
+            <FileText size={16} />
+          </button>
+        )}
+        <button
+          onClick={() => onOpenLedger(rootId)}
+          className="p-2 bg-white/5 rounded-lg text-purple-400 hover:bg-purple-500/20 transition-colors"
+          title="View Full Ledger"
+        >
+          <Clock size={16} />
+        </button>
+      </div>
+    </div>
+  );
+};
 
 const InvestmentView = ({ transactions, walletType, onRefresh }) => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('active');
+  const [viewReceiptUrl, setViewReceiptUrl] = useState(null);
+
+  useEffect(() => {
+    if (!viewReceiptUrl) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setViewReceiptUrl(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [viewReceiptUrl]);
 
   // 1. IDENTIFY ACTIVE CHAINS
   const activeInvestments = transactions.filter(t =>
@@ -52,96 +159,6 @@ const InvestmentView = ({ transactions, walletType, onRefresh }) => {
     } else {
       window.location.reload();
     }
-  };
-
-  // --- THE PERFECTED ARCHIVE ROW ---
-  const ClosedRow = ({ tx, allData }) => {
-    const rootId = tx.rootId || tx._id;
-    const family = allData.filter(t => t._id === rootId || t.rootId === rootId);
-
-    const sortedFamily = [...family].sort((a, b) => (a._id < b._id ? -1 : 1));
-    const rootTx = sortedFamily[0];
-    const originalPrincipal = rootTx ? Math.abs(rootTx.amount) : 0;
-
-    const totalReturned = Math.round(
-      family
-        .filter(t => t.type === 'income')
-        .reduce((acc, t) => acc + Math.abs(t.amount), 0) * 100
-    ) / 100;
-
-    const profit = totalReturned - originalPrincipal;
-    const isProfit = profit >= 0;
-    const percent = originalPrincipal > 0 ? ((profit / originalPrincipal) * 100).toFixed(0) : 0;
-
-    return (
-      <div className="group bg-slate-900/50 border border-white/5 hover:border-white/10 p-3 sm:p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 transition-all">
-
-        {/* TOP/LEFT SECTION: Icon & Name & Mobile Actions */}
-        <div className="flex items-center justify-between w-full sm:w-auto">
-          <div className="flex items-center gap-3 min-w-0 pr-2">
-            <div className={`p-2.5 sm:p-3 rounded-full shrink-0 ${isProfit ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'}`}>
-              {isProfit ? <TrendingUp size={16} /> : <TrendingUp size={16} className="rotate-180" />}
-            </div>
-            <div className="min-w-0">
-              <h4 className="font-bold text-sm sm:text-base text-slate-200 truncate">{rootTx ? rootTx.text : tx.text}</h4>
-              <p className="text-[10px] sm:text-xs text-slate-500 truncate mt-0.5">
-                {new Date(rootTx ? rootTx.date : tx.date).toLocaleDateString()} • Mission Complete
-              </p>
-            </div>
-          </div>
-
-          {/* Mobile-Only Action Buttons */}
-          <div className="flex sm:hidden gap-1.5 shrink-0">
-            {rootTx && rootTx.imageUrl && (
-              <a href={rootTx.imageUrl} target="_blank" rel="noreferrer" className="p-1.5 bg-white/5 rounded-lg text-blue-400">
-                <FileText size={14} />
-              </a>
-            )}
-            <button onClick={() => navigate(`/investment/${rootId}`)} className="p-1.5 bg-white/5 rounded-lg text-purple-400">
-              <Clock size={14} />
-            </button>
-          </div>
-        </div>
-
-        {/* BOTTOM/RIGHT SECTION: Performance Math */}
-        <div className="w-full sm:w-auto border-t border-white/5 pt-2.5 sm:border-0 sm:pt-0 flex items-center justify-between sm:justify-end gap-4">
-          <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold sm:hidden">Return</span>
-
-          <div className="flex items-center gap-1.5 sm:gap-2 font-mono text-xs sm:text-sm">
-            <span className="text-slate-400 font-bold">${originalPrincipal.toLocaleString()}</span>
-            <ArrowRight size={12} className="text-slate-600 sm:w-[14px] sm:h-[14px]" />
-            <span className={`font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
-              ${totalReturned.toLocaleString()}
-            </span>
-            <span className={`font-bold ml-1 px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] ${isProfit ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
-              {isProfit ? '+' : ''}{percent}%
-            </span>
-          </div>
-        </div>
-
-        {/* Desktop-Only Action Buttons */}
-        <div className="hidden sm:flex items-center gap-2 shrink-0">
-          {rootTx && rootTx.imageUrl && (
-            <a
-              href={rootTx.imageUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="p-2 bg-white/5 rounded-lg text-blue-400 hover:bg-blue-500/20 transition-colors"
-              title="View Receipt"
-            >
-              <FileText size={16} />
-            </a>
-          )}
-          <button
-            onClick={() => navigate(`/investment/${rootId}`)}
-            className="p-2 bg-white/5 rounded-lg text-purple-400 hover:bg-purple-500/20 transition-colors"
-            title="View Full Ledger"
-          >
-            <Clock size={16} />
-          </button>
-        </div>
-      </div>
-    );
   };
 
   return (
@@ -245,12 +262,37 @@ const InvestmentView = ({ transactions, walletType, onRefresh }) => {
                   key={inv._id}
                   tx={inv}
                   allData={transactions}
+                  onOpenLedger={(rootId) => navigate(`/investment/${rootId}`)}
+                  onViewReceipt={setViewReceiptUrl}
                 />
               ))}
             </div>
           )
         )}
       </div>
+
+      {/* IN-APP RECEIPT LIGHTBOX */}
+      {viewReceiptUrl && ReactDOM.createPortal(
+        <div
+          className="fixed inset-0 z-[99999] bg-black/95 backdrop-blur-xl flex items-center justify-center p-4 sm:p-8 animate-in fade-in duration-200"
+          onClick={() => setViewReceiptUrl(null)}
+        >
+          <button
+            onClick={() => setViewReceiptUrl(null)}
+            className="absolute top-6 right-6 sm:top-8 sm:right-8 text-slate-400 hover:text-white transition-colors bg-white/10 p-3 rounded-full hover:bg-white/20 z-50"
+          >
+            <X size={24} />
+          </button>
+
+          <img
+            src={viewReceiptUrl}
+            alt="Receipt"
+            className="max-w-full max-h-[85vh] rounded-lg shadow-2xl border border-white/10 object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>,
+        document.body
+      )}
 
     </div>
   );

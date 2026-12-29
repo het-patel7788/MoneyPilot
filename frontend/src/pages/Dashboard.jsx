@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from "@clerk/clerk-react";
 import useAxios from '../api/axios';
@@ -6,6 +6,14 @@ import { Plus, PieChart, ArrowRight, Loader, Search, Filter, ChevronDown, Trendi
 import TransactionList from '../components/transactions/TransactionList';
 import AddTransactionModal from '../components/transactions/AddTransactionModal';
 import InvestmentView from '../components/investments/InvestmentView';
+
+const roundMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
+
+const formatMonthLabel = (dateValue) => {
+  const d = new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('default', { month: 'short', year: 'numeric' });
+};
 
 const Dashboard = ({ walletType, walletLabel }) => {
   const { isLoaded, isSignedIn } = useAuth();
@@ -31,6 +39,8 @@ const Dashboard = ({ walletType, walletLabel }) => {
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editTransaction, setEditTransaction] = useState(null);
+
+  const fetchControllerRef = useRef(null);
 
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
@@ -89,7 +99,13 @@ const Dashboard = ({ walletType, walletLabel }) => {
   const fetchStats = useCallback(async () => {
     if (!isLoaded) return;
 
+    // Cancel any previous in-flight wallet request to prevent race conditions
+    if (fetchControllerRef.current) {
+      fetchControllerRef.current.abort();
+    }
+
     if (!isSignedIn) {
+      fetchControllerRef.current = null;
       setNetWorth(0);
       setCashBalance(0);
       setAssetValue(0);
@@ -97,12 +113,18 @@ const Dashboard = ({ walletType, walletLabel }) => {
       setLoading(false);
       return;
     }
+
+    const controller = new AbortController();
+    fetchControllerRef.current = controller;
     setLoading(true);
 
     try {
       const response = await axios.get('/api/stats', {
-        params: { wallet: apiWallet }
+        params: { wallet: apiWallet },
+        signal: controller.signal
       });
+
+      if (controller.signal.aborted) return;
 
       setNetWorth(response.data.netWorth);
       setCashBalance(response.data.cashBalance);
@@ -118,15 +140,28 @@ const Dashboard = ({ walletType, walletLabel }) => {
       });
 
       setTransactions(sortedTransactions);
+      setActionError('');
     } catch (error) {
+      if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED' || controller.signal.aborted) {
+        return;
+      }
       console.error("Error fetching stats:", error);
       setActionError('Could not load dashboard data. Please refresh and try again.');
     } finally {
-      setLoading(false);
+      if (fetchControllerRef.current === controller) {
+        setLoading(false);
+      }
     }
   }, [apiWallet, isLoaded, isSignedIn, axios]);
 
-  useEffect(() => { fetchStats(); }, [fetchStats]);
+  useEffect(() => {
+    fetchStats();
+    return () => {
+      if (fetchControllerRef.current) {
+        fetchControllerRef.current.abort();
+      }
+    };
+  }, [fetchStats]);
 
   const handleTransactionSuccess = () => {
     setIsModalOpen(false);
@@ -146,52 +181,159 @@ const Dashboard = ({ walletType, walletLabel }) => {
     setActionError('');
     try {
       await axios.delete(`/api/transaction/${id}`);
-      fetchStats();
+      await fetchStats();
     } catch (error) {
       console.error("Error deleting transaction:", error);
       setActionError(error?.response?.data?.error || 'Could not delete transaction.');
+      throw error;
     }
   };
 
-  // --- SMART FILTER LOGIC (Ledger excludes investments, which live in InvestmentView) ---
-  const ledgerTransactions = transactions.filter(t => t.type !== 'investment');
+  // --- COLLAPSED INVESTMENT FAMILIES + REGULAR LEDGER ROWS ---
+  const { combinedLedger, uniqueMonths } = useMemo(() => {
+    const regularRows = [];
+    const familyMap = new Map();
 
-  const uniqueMonths = [...new Set(ledgerTransactions.map(t => {
-    const d = new Date(t.date);
-    return d.toLocaleString('default', { month: 'short', year: 'numeric' });
-  }))];
+    transactions.forEach((tx) => {
+      const isInvestmentFamilyItem =
+        tx.type === 'investment' || tx.category === 'Transfer' || tx.category === 'Trade';
+
+      if (!isInvestmentFamilyItem) {
+        regularRows.push(tx);
+        return;
+      }
+
+      const familyKey = tx.rootId || tx._id;
+      if (!familyMap.has(familyKey)) {
+        familyMap.set(familyKey, []);
+      }
+      familyMap.get(familyKey).push(tx);
+    });
+
+    const investmentSummaries = [];
+
+    familyMap.forEach((group, familyRootId) => {
+      const sortedAsc = [...group].sort((a, b) => (a._id < b._id ? -1 : 1));
+      const rootTx =
+        sortedAsc.find((t) => t.type === 'investment' && !t.parentId) ||
+        sortedAsc.find((t) => t._id === familyRootId) ||
+        sortedAsc[0];
+
+      if (!rootTx) return;
+
+      const invested = Math.abs(rootTx.amount);
+      const hasTransfer = group.some((t) => t.category === 'Transfer');
+      const trades = group.filter((t) => t.category === 'Trade' || t.type === 'income');
+      const returned = roundMoney(trades.reduce((acc, t) => acc + Math.abs(t.amount), 0));
+      const activeItem = group.find((t) => t.type === 'investment' && t.status !== 'closed');
+      const activeVal = activeItem ? Math.abs(activeItem.amount) : 0;
+      const netPnL = roundMoney(returned + activeVal - invested);
+      const isClosed = !activeItem;
+
+      // Fresh outside-money investment with zero exits stays in View Investments until first exit
+      if (netPnL === 0 && !hasTransfer && trades.length === 0) {
+        return;
+      }
+
+      let latestDateMs = 0;
+      let latestCreatedMs = 0;
+      const monthSet = new Set();
+      const textParts = [];
+
+      group.forEach((item) => {
+        const dMs = new Date(item.date || item.createdAt).getTime();
+        const cMs = new Date(item.createdAt || item.date).getTime();
+        if (dMs > latestDateMs) latestDateMs = dMs;
+        if (cMs > latestCreatedMs) latestCreatedMs = cMs;
+        const mLabel = formatMonthLabel(item.date || item.createdAt);
+        if (mLabel) monthSet.add(mLabel);
+        if (item.text) textParts.push(item.text.toLowerCase());
+      });
+
+      const ledgerColumn =
+        netPnL > 0 ? 'in' : netPnL < 0 ? 'out' : (hasTransfer ? 'out' : 'in');
+
+      investmentSummaries.push({
+        _id: `inv-summary-${familyRootId}`,
+        rootId: familyRootId,
+        isInvestmentSummary: true,
+        type: 'investment',
+        category: 'Investment',
+        text: rootTx.text,
+        date: new Date(latestDateMs || Date.now()).toISOString(),
+        createdAt: new Date(latestCreatedMs || Date.now()).toISOString(),
+        imageUrl: rootTx.imageUrl || null,
+        invested,
+        returned,
+        activeVal,
+        netPnL,
+        isClosed,
+        hasTransfer,
+        exitCount: trades.length,
+        months: Array.from(monthSet),
+        searchText: textParts.join(' '),
+        ledgerColumn,
+        amount: netPnL !== 0 ? netPnL : (hasTransfer ? -invested : 0)
+      });
+    });
+
+    const combined = [...regularRows, ...investmentSummaries].sort((a, b) => {
+      const dateA = new Date(a.date).getTime();
+      const dateB = new Date(b.date).getTime();
+      if (dateA !== dateB) return dateB - dateA;
+      const timeA = new Date(a.createdAt || a.date).getTime();
+      const timeB = new Date(b.createdAt || b.date).getTime();
+      return timeB - timeA;
+    });
+
+    const monthList = [];
+    const seenMonths = new Set();
+    combined.forEach((item) => {
+      const itemMonths = item.isInvestmentSummary ? item.months : [formatMonthLabel(item.date)];
+      itemMonths.forEach((m) => {
+        if (m && !seenMonths.has(m)) {
+          seenMonths.add(m);
+          monthList.push(m);
+        }
+      });
+    });
+
+    return { combinedLedger: combined, uniqueMonths: monthList };
+  }, [transactions]);
 
   const filterTransactions = (txs) => {
-    return txs.filter(t => {
-      const matchesSearch = t.text.toLowerCase().includes(searchTerm.toLowerCase());
-      let matchesFilter = true;
+    const query = searchTerm.trim().toLowerCase();
+    return txs.filter((t) => {
+      const matchesSearch = !query
+        ? true
+        : t.isInvestmentSummary
+          ? t.searchText.includes(query)
+          : (t.text || '').toLowerCase().includes(query);
 
+      let matchesFilter = true;
       if (activeFilter === 'All') {
         matchesFilter = true;
       } else if (activeFilter === 'income' || activeFilter === 'expense') {
-        matchesFilter = t.type === activeFilter;
-      } else if (activeFilter === 'trade') {
-        matchesFilter = t.category === 'Trade';
-      } else if (activeFilter === 'transfer') {
-        matchesFilter = t.category === 'Transfer';
+        matchesFilter = !t.isInvestmentSummary && t.type === activeFilter;
+      } else if (activeFilter === 'investment') {
+        matchesFilter = Boolean(t.isInvestmentSummary);
       } else {
-        const txDate = new Date(t.date).toLocaleString('default', { month: 'short', year: 'numeric' });
-        matchesFilter = txDate === activeFilter;
+        matchesFilter = t.isInvestmentSummary
+          ? t.months.includes(activeFilter)
+          : formatMonthLabel(t.date) === activeFilter;
       }
+
       return matchesSearch && matchesFilter;
     });
   };
 
-  const isStrategyLoss = (t) =>
-    t.exitOutcome === 'loss' || (t.text && t.text.includes('Strategy Loss'));
+  const allMoneyIn = filterTransactions(
+    combinedLedger.filter((t) => (t.isInvestmentSummary ? t.ledgerColumn === 'in' : t.amount >= 0))
+  );
 
-  const allMoneyIn = filterTransactions(ledgerTransactions.filter(t =>
-    t.amount >= 0 && !isStrategyLoss(t)
-  ));
-
-  const allExpenses = filterTransactions(ledgerTransactions.filter(t =>
-    t.amount < 0 || isStrategyLoss(t)
-  ));
+  const allExpenses = filterTransactions(
+    combinedLedger.filter((t) => (t.isInvestmentSummary ? t.ledgerColumn === 'out' : t.amount < 0))
+  );
 
   const isSearching = searchTerm !== '' || activeFilter !== 'All';
 
@@ -201,7 +343,7 @@ const Dashboard = ({ walletType, walletLabel }) => {
   const hasMore = !isSearching && (visibleCount < allMoneyIn.length || visibleCount < allExpenses.length);
 
   const loadMore = () => {
-    setVisibleCount(prev => prev + 35);
+    setVisibleCount((prev) => prev + 35);
   };
 
   if (!isLoaded || loading) {
@@ -299,12 +441,11 @@ const Dashboard = ({ walletType, walletLabel }) => {
                     <optgroup label="Type">
                       <option value="income">Income</option>
                       <option value="expense">Expense</option>
-                      <option value="trade">Strategy Exits</option>
-                      <option value="transfer">Transfers</option>
+                      <option value="investment">Investments</option>
                     </optgroup>
                     {uniqueMonths.length > 0 && (
                       <optgroup label="Month">
-                        {uniqueMonths.map(month => (
+                        {uniqueMonths.map((month) => (
                           <option key={month} value={month}>{month}</option>
                         ))}
                       </optgroup>
@@ -337,16 +478,16 @@ const Dashboard = ({ walletType, walletLabel }) => {
 
           {/* LISTS GRID */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* INCOME COLUMN */}
+            {/* INCOME / PROFIT COLUMN */}
             <div className={`bg-slate-900/50 p-4 md:p-6 rounded-2xl border border-emerald-500/20 ${mobileListTab === 'expense' ? 'hidden md:block' : 'block'}`}>
               <h4 className="text-emerald-400 font-bold mb-4 uppercase tracking-wider text-xs flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-emerald-500"></div> Money In (Income)
+                <div className="w-2 h-2 rounded-full bg-emerald-500"></div> Money In (Income / Profit)
               </h4>
               <TransactionList transactions={moneyIn} onDelete={handleDeleteTransaction} onEdit={handleEdit} />
               {moneyIn.length === 0 && <p className="text-slate-500 text-sm text-center py-4">No matching income found.</p>}
             </div>
 
-            {/* EXPENSE COLUMN */}
+            {/* EXPENSE / LOSS / DEPLOYED COLUMN */}
             <div className={`bg-slate-900/50 p-4 md:p-6 rounded-2xl border border-red-500/20 ${mobileListTab === 'income' ? 'hidden md:block' : 'block'}`}>
               <h4 className="text-red-400 font-bold mb-4 uppercase tracking-wider text-xs flex items-center gap-2">
                 <div className="w-2 h-2 rounded-full bg-red-500"></div> Money Out (Expense / Loss)

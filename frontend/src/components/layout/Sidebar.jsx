@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import AddWalletModal from '../transactions/AddWalletModal';
 import { useWallets } from '../../context/WalletContext';
 
-const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => { } }) => {
+const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { isSignedIn } = useAuth();
@@ -59,13 +59,11 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => { } }) => {
 
   const handleDeleteWallet = async (id) => {
     await deleteWallet(id);
-    // If we are currently on the deleted wallet, go home
     if (activeWallet === id) {
       navigate('/');
     }
   };
 
-  // Open modal in "Create Mode"
   const openNewWalletModal = () => {
     if (!isSignedIn) {
       if (isMobile) onClose();
@@ -76,7 +74,6 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => { } }) => {
     setIsModalOpen(true);
   };
 
-  // Open modal in "Edit Mode"
   const openEditModal = (e, wallet) => {
     e.preventDefault();
     e.stopPropagation();
@@ -96,12 +93,11 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => { } }) => {
     { id: 'notes', label: 'Notes', icon: StickyNote },
   ];
 
-  // If mobile sidebar and not open, don't render
   if (isMobile && !isOpen) return null;
 
   const handleLinkClick = () => {
     if (isMobile) {
-      onClose(); // Close mobile menu when a link is clicked
+      onClose();
     }
   };
 
@@ -208,7 +204,7 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => { } }) => {
                       <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden w-full">
                         <div className="flex flex-col mt-1 ml-9 pl-3 border-l border-white/10 space-y-1 pb-1">
                           {subMenus.map((sub) => {
-                            const isSubActive = currentView === sub.id;
+                            const isSubActive = isActive && currentView === sub.id;
                             return (
                               <Link
                                 key={sub.id}
