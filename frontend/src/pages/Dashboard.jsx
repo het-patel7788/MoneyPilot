@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
-import { useAuth } from "@clerk/clerk-react"; 
+import { useAuth } from "@clerk/clerk-react";
 import useAxios from '../api/axios';
-import { Plus, PieChart, ArrowRight, Loader, Search, Filter, ChevronDown, TrendingUp, TrendingDown } from 'lucide-react'; 
+import { Plus, PieChart, ArrowRight, Loader, Search, Filter, ChevronDown, TrendingUp, TrendingDown, X } from 'lucide-react';
 import TransactionList from '../components/transactions/TransactionList';
 import AddTransactionModal from '../components/transactions/AddTransactionModal';
 import InvestmentView from '../components/investments/InvestmentView';
 
-const Dashboard = ({ walletType }) => {
-  const { isSignedIn } = useAuth();
+const Dashboard = ({ walletType, walletLabel }) => {
+  const { isLoaded, isSignedIn } = useAuth();
   const navigate = useNavigate();
   const axios = useAxios();
 
@@ -16,18 +16,19 @@ const Dashboard = ({ walletType }) => {
   const [cashBalance, setCashBalance] = useState(0);
   const [assetValue, setAssetValue] = useState(0);
   const [transactions, setTransactions] = useState([]);
-  
+  const [actionError, setActionError] = useState('');
+
   // --- SEARCH & FILTER STATES ---
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeFilter, setActiveFilter] = useState('All'); 
+  const [activeFilter, setActiveFilter] = useState('All');
 
-  // --- MOBILE TAB STATE (NEW) ---
+  // --- MOBILE TAB STATE ---
   const [mobileListTab, setMobileListTab] = useState('income'); // 'income' or 'expense'
 
   // --- PAGINATION STATE ---
-  const [visibleCount, setVisibleCount] = useState(35); 
+  const [visibleCount, setVisibleCount] = useState(35);
 
-  const [loading, setLoading] = useState(true); 
+  const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editTransaction, setEditTransaction] = useState(null);
 
@@ -35,51 +36,78 @@ const Dashboard = ({ walletType }) => {
   const searchParams = new URLSearchParams(location.search);
   const activeView = searchParams.get('view') || 'dashboard';
 
+  const normalizedRouteWallet = (walletType || 'home').toLowerCase();
+  const apiWallet = normalizedRouteWallet === 'home' ? 'personal' : normalizedRouteWallet;
+  const displayWalletName =
+    normalizedRouteWallet === 'home'
+      ? 'Pilot'
+      : walletLabel || (normalizedRouteWallet.charAt(0).toUpperCase() + normalizedRouteWallet.slice(1));
+
   const themes = {
     home: { text: "Total Net Worth", color: "text-emerald-400" },
     business: { text: "Business Wallet", color: "text-blue-400" },
     travel: { text: "Travel Budget", color: "text-purple-400" }
   };
-  const currentTheme = themes[walletType] || themes.home;
+  const currentTheme = themes[normalizedRouteWallet] || {
+    text: `${displayWalletName} Net Worth`,
+    color: "text-yellow-400"
+  };
+
+  // Reset ledger UI controls when switching wallets
+  useEffect(() => {
+    setSearchTerm('');
+    setActiveFilter('All');
+    setVisibleCount(35);
+    setActionError('');
+  }, [normalizedRouteWallet]);
 
   // --- REDIRECT FIX ---
   useEffect(() => {
-    if (isSignedIn) {
-        const saved = localStorage.getItem('pendingTransaction');
-        if (saved) {
-            try {
-                const parsed = JSON.parse(saved);
-                const savedWallet = parsed.wallet || 'home';
-                if (savedWallet !== walletType) {
-                    const targetPath = savedWallet === 'home' ? '/' : `/${savedWallet}`;
-                    navigate(targetPath);
-                    return; 
-                }
-                setEditTransaction(parsed); 
-                setIsModalOpen(true);       
-                localStorage.removeItem('pendingTransaction'); 
-            } catch (e) {
-                localStorage.removeItem('pendingTransaction');
-            }
+    if (isLoaded && isSignedIn) {
+      const saved = localStorage.getItem('pendingTransaction');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          const rawWallet = (parsed.wallet || 'home').toLowerCase();
+          const savedWallet = rawWallet === 'personal' ? 'home' : rawWallet;
+
+          if (savedWallet !== normalizedRouteWallet) {
+            const targetPath = savedWallet === 'home' ? '/' : `/${savedWallet}`;
+            navigate(targetPath);
+            return;
+          }
+          setEditTransaction(parsed);
+          setIsModalOpen(true);
+          localStorage.removeItem('pendingTransaction');
+        } catch {
+          localStorage.removeItem('pendingTransaction');
         }
+      }
     }
-  }, [isSignedIn, walletType, navigate]);
+  }, [isLoaded, isSignedIn, normalizedRouteWallet, navigate]);
 
   const fetchStats = useCallback(async () => {
+    if (!isLoaded) return;
+
     if (!isSignedIn) {
-        setNetWorth(0); setCashBalance(0); setAssetValue(0); setTransactions([]); setLoading(false);
-        return;
+      setNetWorth(0);
+      setCashBalance(0);
+      setAssetValue(0);
+      setTransactions([]);
+      setLoading(false);
+      return;
     }
     setLoading(true);
 
     try {
-      const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      const response = await axios.get(`${API_URL}/api/stats?wallet=${walletType}`);
-      
+      const response = await axios.get('/api/stats', {
+        params: { wallet: apiWallet }
+      });
+
       setNetWorth(response.data.netWorth);
       setCashBalance(response.data.cashBalance);
       setAssetValue(response.data.assetValue);
-      
+
       const sortedTransactions = response.data.transactions.sort((a, b) => {
         const dateA = new Date(a.date).getTime();
         const dateB = new Date(b.date).getTime();
@@ -92,34 +120,45 @@ const Dashboard = ({ walletType }) => {
       setTransactions(sortedTransactions);
     } catch (error) {
       console.error("Error fetching stats:", error);
+      setActionError('Could not load dashboard data. Please refresh and try again.');
     } finally {
-        setLoading(false); 
+      setLoading(false);
     }
-  }, [walletType, isSignedIn, axios]);
+  }, [apiWallet, isLoaded, isSignedIn, axios]);
 
   useEffect(() => { fetchStats(); }, [fetchStats]);
 
-  const handleTransactionSuccess = () => { setIsModalOpen(false); fetchStats(); };
+  const handleTransactionSuccess = () => {
+    setIsModalOpen(false);
+    setActionError('');
+    fetchStats();
+  };
 
   const handleEdit = (transaction) => {
     if (!isSignedIn) { navigate('/sign-in'); return; }
+    setActionError('');
     setEditTransaction(transaction);
     setIsModalOpen(true);
   };
 
   const handleDeleteTransaction = async (id) => {
     if (!isSignedIn) { navigate('/sign-in'); return; }
+    setActionError('');
     try {
-      const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      await axios.delete(`${API_URL}/api/transaction/${id}`);
+      await axios.delete(`/api/transaction/${id}`);
       fetchStats();
-    } catch (error) { console.error("Error deleting transaction:", error); }
+    } catch (error) {
+      console.error("Error deleting transaction:", error);
+      setActionError(error?.response?.data?.error || 'Could not delete transaction.');
+    }
   };
 
-  // --- SMART FILTER LOGIC ---
-  const uniqueMonths = [...new Set(transactions.map(t => {
-      const d = new Date(t.date);
-      return d.toLocaleString('default', { month: 'short', year: 'numeric' });
+  // --- SMART FILTER LOGIC (Ledger excludes investments, which live in InvestmentView) ---
+  const ledgerTransactions = transactions.filter(t => t.type !== 'investment');
+
+  const uniqueMonths = [...new Set(ledgerTransactions.map(t => {
+    const d = new Date(t.date);
+    return d.toLocaleString('default', { month: 'short', year: 'numeric' });
   }))];
 
   const filterTransactions = (txs) => {
@@ -128,45 +167,52 @@ const Dashboard = ({ walletType }) => {
       let matchesFilter = true;
 
       if (activeFilter === 'All') {
-          matchesFilter = true;
-      } else if (['income', 'expense', 'investment'].includes(activeFilter)) {
-          matchesFilter = t.type === activeFilter;
+        matchesFilter = true;
+      } else if (activeFilter === 'income' || activeFilter === 'expense') {
+        matchesFilter = t.type === activeFilter;
+      } else if (activeFilter === 'trade') {
+        matchesFilter = t.category === 'Trade';
+      } else if (activeFilter === 'transfer') {
+        matchesFilter = t.category === 'Transfer';
       } else {
-          const txDate = new Date(t.date).toLocaleString('default', { month: 'short', year: 'numeric' });
-          matchesFilter = txDate === activeFilter;
+        const txDate = new Date(t.date).toLocaleString('default', { month: 'short', year: 'numeric' });
+        matchesFilter = txDate === activeFilter;
       }
       return matchesSearch && matchesFilter;
     });
   };
 
-  const allMoneyIn = filterTransactions(transactions.filter(t => 
-    t.amount >= 0 && (!t.text || !t.text.includes('Strategy Loss'))
+  const isStrategyLoss = (t) =>
+    t.exitOutcome === 'loss' || (t.text && t.text.includes('Strategy Loss'));
+
+  const allMoneyIn = filterTransactions(ledgerTransactions.filter(t =>
+    t.amount >= 0 && !isStrategyLoss(t)
   ));
 
-  const allExpenses = filterTransactions(transactions.filter(t => 
-    t.amount < 0 || (t.text && t.text.includes('Strategy Loss'))
+  const allExpenses = filterTransactions(ledgerTransactions.filter(t =>
+    t.amount < 0 || isStrategyLoss(t)
   ));
 
   const isSearching = searchTerm !== '' || activeFilter !== 'All';
-  
+
   const moneyIn = isSearching ? allMoneyIn : allMoneyIn.slice(0, visibleCount);
   const expenses = isSearching ? allExpenses : allExpenses.slice(0, visibleCount);
 
   const hasMore = !isSearching && (visibleCount < allMoneyIn.length || visibleCount < allExpenses.length);
 
   const loadMore = () => {
-    setVisibleCount(prev => prev + 35); 
+    setVisibleCount(prev => prev + 35);
   };
 
-  if (loading) {
-      return (
-          <div className="flex h-[calc(100vh-100px)] items-center justify-center w-full">
-              <div className="flex flex-col items-center gap-4">
-                  <Loader className="animate-spin text-emerald-400" size={40} />
-                  <p className="text-slate-500 animate-pulse text-sm">Loading Data...</p>
-              </div>
-          </div>
-      );
+  if (!isLoaded || loading) {
+    return (
+      <div className="flex h-[calc(100vh-100px)] items-center justify-center w-full">
+        <div className="flex flex-col items-center gap-4">
+          <Loader className="animate-spin text-emerald-400" size={40} />
+          <p className="text-slate-500 animate-pulse text-sm">Loading Data...</p>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -174,14 +220,29 @@ const Dashboard = ({ walletType }) => {
 
       {/* HEADER */}
       <h1 className="text-3xl md:text-4xl font-bold mb-2 text-white">
-        {walletType === 'home' ? 'Pilot' : walletType.charAt(0).toUpperCase() + walletType.slice(1)} <span className={currentTheme.color}>Dashboard</span>
+        {displayWalletName} <span className={currentTheme.color}>Dashboard</span>
       </h1>
-      <p className="text-gray-400 mb-6 md:mb-8 text-sm md:text-base">Welcome to your {walletType} command center.</p>
+      <p className="text-gray-400 mb-6 md:mb-8 text-sm md:text-base">
+        Welcome to your {normalizedRouteWallet === 'home' ? 'home' : displayWalletName.toLowerCase()} command center.
+      </p>
+
+      {actionError && (
+        <div className="mb-6 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-center justify-between gap-3">
+          <span>{actionError}</span>
+          <button
+            onClick={() => setActionError('')}
+            className="text-rose-400 hover:text-white shrink-0"
+            aria-label="Dismiss error"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
 
       {/* VIEW 1: DASHBOARD */}
       {activeView === 'dashboard' && (
         <div className="flex flex-col md:flex-row gap-4 md:gap-6 items-stretch">
-          
+
           {/* NET WORTH CARD */}
           <div className="flex-1 p-6 md:p-8 rounded-2xl bg-[#1e293b] border border-white/5 shadow-xl flex flex-col justify-center">
             <h3 className="text-slate-400 text-xs md:text-sm font-medium uppercase tracking-wider">{currentTheme.text}</h3>
@@ -197,11 +258,11 @@ const Dashboard = ({ walletType }) => {
           {/* ADD TRANSACTION BUTTON - COMPACT ON MOBILE */}
           <div onClick={() => { setEditTransaction(null); setIsModalOpen(true); }} className="group cursor-pointer flex-1 p-4 md:p-8 rounded-2xl bg-gradient-to-br from-emerald-500/10 to-emerald-500/5 border border-dashed border-emerald-500/30 hover:border-emerald-500/60 transition-all duration-300 flex flex-row md:flex-col items-center justify-center gap-4 md:gap-4 text-center min-h-[80px] md:min-h-[180px]">
             <div className="p-2 md:p-4 rounded-full bg-emerald-500/20 text-emerald-400 group-hover:scale-110 group-hover:bg-emerald-500 group-hover:text-white transition-all duration-300 shadow-lg shadow-emerald-500/10">
-                <Plus size={24} className="md:w-8 md:h-8" />
+              <Plus size={24} className="md:w-8 md:h-8" />
             </div>
             <div className="text-left md:text-center">
-                <h3 className="text-emerald-400 font-bold text-base md:text-lg group-hover:text-emerald-300">Add Transaction</h3>
-                <p className="text-slate-500 text-xs md:text-sm mt-0.5 md:mt-1 hidden xs:block">Income, Expense, or Investment</p>
+              <h3 className="text-emerald-400 font-bold text-base md:text-lg group-hover:text-emerald-300">Add Transaction</h3>
+              <p className="text-slate-500 text-xs md:text-sm mt-0.5 md:mt-1 hidden xs:block">Income, Expense, or Investment</p>
             </div>
           </div>
         </div>
@@ -209,74 +270,74 @@ const Dashboard = ({ walletType }) => {
 
       {/* VIEW 2: HISTORY */}
       {activeView === 'history' && (
-        <div className="w-full pb-20"> 
+        <div className="w-full pb-20">
           <div className="flex flex-col md:flex-row items-center justify-between mb-5 gap-4">
             <h3 className="text-xl font-bold text-slate-200 self-start md:self-center">Transaction Ledger</h3>
 
             {/* FILTERS */}
             <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3 w-full md:w-auto">
-                <div className="relative group w-full md:w-auto">
-                    <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-emerald-400 transition-colors" />
-                    <input 
-                        type="text" 
-                        placeholder="Search..." 
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="bg-slate-900 border border-white/10 rounded-full pl-10 pr-4 py-2 text-sm text-white focus:outline-none focus:border-emerald-500/50 w-full md:w-40 transition-all"
-                    />
-                </div>
-                
-                <div className="flex gap-2 w-full md:w-auto">
-                    <div className="relative group flex-1 md:flex-none">
-                        <Filter size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-emerald-400 transition-colors" />
-                        <select 
-                            value={activeFilter}
-                            onChange={(e) => setActiveFilter(e.target.value)}
-                            className="bg-slate-900 border border-white/10 rounded-full pl-10 pr-8 py-2 text-sm text-white focus:outline-none focus:border-emerald-500/50 appearance-none cursor-pointer hover:bg-slate-800 transition-all w-full md:w-auto"
-                        >
-                            <option value="All">All Types</option>
-                            <optgroup label="Type">
-                                <option value="income">Income</option>
-                                <option value="expense">Expense</option>
-                                <option value="investment">Investments</option>
-                            </optgroup>
-                            {uniqueMonths.length > 0 && (
-                                <optgroup label="Month">
-                                    {uniqueMonths.map(month => (
-                                        <option key={month} value={month}>{month}</option>
-                                    ))}
-                                </optgroup>
-                            )}
-                        </select>
-                    </div>
+              <div className="relative group w-full md:w-auto">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-emerald-400 transition-colors" />
+                <input
+                  type="text"
+                  placeholder="Search..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="bg-slate-900 border border-white/10 rounded-full pl-10 pr-4 py-2 text-sm text-white focus:outline-none focus:border-emerald-500/50 w-full md:w-40 transition-all"
+                />
+              </div>
 
-                    <Link to="?view=investments" className="flex-1 md:flex-none flex items-center justify-center gap-2 text-sm text-purple-400 hover:text-purple-300 bg-purple-500/10 px-4 py-2 rounded-full border border-purple-500/20 transition-all hover:bg-purple-500/20 whitespace-nowrap">
-                      <PieChart size={16} /> <span className="hidden sm:inline">View</span> Investments <ArrowRight size={14} />
-                    </Link>
+              <div className="flex gap-2 w-full md:w-auto">
+                <div className="relative group flex-1 md:flex-none">
+                  <Filter size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-emerald-400 transition-colors" />
+                  <select
+                    value={activeFilter}
+                    onChange={(e) => setActiveFilter(e.target.value)}
+                    className="bg-slate-900 border border-white/10 rounded-full pl-10 pr-8 py-2 text-sm text-white focus:outline-none focus:border-emerald-500/50 appearance-none cursor-pointer hover:bg-slate-800 transition-all w-full md:w-auto"
+                  >
+                    <option value="All">All Types</option>
+                    <optgroup label="Type">
+                      <option value="income">Income</option>
+                      <option value="expense">Expense</option>
+                      <option value="trade">Strategy Exits</option>
+                      <option value="transfer">Transfers</option>
+                    </optgroup>
+                    {uniqueMonths.length > 0 && (
+                      <optgroup label="Month">
+                        {uniqueMonths.map(month => (
+                          <option key={month} value={month}>{month}</option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
                 </div>
+
+                <Link to="?view=investments" className="flex-1 md:flex-none flex items-center justify-center gap-2 text-sm text-purple-400 hover:text-purple-300 bg-purple-500/10 px-4 py-2 rounded-full border border-purple-500/20 transition-all hover:bg-purple-500/20 whitespace-nowrap">
+                  <PieChart size={16} /> <span className="hidden sm:inline">View</span> Investments <ArrowRight size={14} />
+                </Link>
+              </div>
             </div>
           </div>
 
-          {/* --- MOBILE TABS (NEW) --- */}
+          {/* MOBILE TABS */}
           <div className="flex md:hidden bg-slate-900/50 p-1 rounded-xl mb-4 border border-white/5">
-            <button 
-                onClick={() => setMobileListTab('income')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all ${mobileListTab === 'income' ? 'bg-emerald-500/20 text-emerald-400 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}
+            <button
+              onClick={() => setMobileListTab('income')}
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all ${mobileListTab === 'income' ? 'bg-emerald-500/20 text-emerald-400 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}
             >
-                <TrendingUp size={16} /> Money In
+              <TrendingUp size={16} /> Money In
             </button>
-            <button 
-                onClick={() => setMobileListTab('expense')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all ${mobileListTab === 'expense' ? 'bg-red-500/20 text-red-400 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}
+            <button
+              onClick={() => setMobileListTab('expense')}
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all ${mobileListTab === 'expense' ? 'bg-red-500/20 text-red-400 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}
             >
-                <TrendingDown size={16} /> Money Out
+              <TrendingDown size={16} /> Money Out
             </button>
           </div>
 
           {/* LISTS GRID */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            
-            {/* INCOME COLUMN - Hidden on mobile if expense tab is active */}
+            {/* INCOME COLUMN */}
             <div className={`bg-slate-900/50 p-4 md:p-6 rounded-2xl border border-emerald-500/20 ${mobileListTab === 'expense' ? 'hidden md:block' : 'block'}`}>
               <h4 className="text-emerald-400 font-bold mb-4 uppercase tracking-wider text-xs flex items-center gap-2">
                 <div className="w-2 h-2 rounded-full bg-emerald-500"></div> Money In (Income)
@@ -285,7 +346,7 @@ const Dashboard = ({ walletType }) => {
               {moneyIn.length === 0 && <p className="text-slate-500 text-sm text-center py-4">No matching income found.</p>}
             </div>
 
-            {/* EXPENSE COLUMN - Hidden on mobile if income tab is active */}
+            {/* EXPENSE COLUMN */}
             <div className={`bg-slate-900/50 p-4 md:p-6 rounded-2xl border border-red-500/20 ${mobileListTab === 'income' ? 'hidden md:block' : 'block'}`}>
               <h4 className="text-red-400 font-bold mb-4 uppercase tracking-wider text-xs flex items-center gap-2">
                 <div className="w-2 h-2 rounded-full bg-red-500"></div> Money Out (Expense / Loss)
@@ -297,7 +358,7 @@ const Dashboard = ({ walletType }) => {
 
           {hasMore && (
             <div className="mt-8 flex justify-center">
-              <button 
+              <button
                 onClick={loadMore}
                 className="group flex items-center gap-2 px-6 py-3 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all border border-white/5 hover:border-white/10 shadow-lg text-sm"
               >
@@ -306,13 +367,12 @@ const Dashboard = ({ walletType }) => {
               </button>
             </div>
           )}
-
         </div>
       )}
 
       {/* VIEW 3: INVESTMENTS */}
       {activeView === 'investments' && (
-        <InvestmentView transactions={transactions} walletType={walletType} />
+        <InvestmentView transactions={transactions} walletType={normalizedRouteWallet} onRefresh={fetchStats} />
       )}
 
       {/* VIEW 4: NOTES */}
@@ -326,10 +386,11 @@ const Dashboard = ({ walletType }) => {
         isOpen={isModalOpen}
         onClose={() => { setIsModalOpen(false); setEditTransaction(null); }}
         onSuccess={handleTransactionSuccess}
-        activeWallet={walletType}
+        activeWallet={normalizedRouteWallet}
         editData={editTransaction}
       />
     </div>
   );
 };
+
 export default Dashboard;

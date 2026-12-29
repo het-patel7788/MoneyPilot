@@ -11,7 +11,7 @@ const Header = ({ toggleMobileMenu, isMobileMenuOpen }) => {
   const buttonStyle = "px-3 md:px-5 py-2 rounded-full border border-emerald-500/50 text-emerald-400 text-xs md:text-sm font-medium hover:bg-emerald-500 hover:text-slate-900 transition-all duration-300 shadow-[0_0_10px_rgba(16,185,129,0.1)] hover:shadow-[0_0_20px_rgba(16,185,129,0.4)]";
 
   return (
-    // FIXED POSITON: Glued to top, full width, highest z-index
+    // FIXED POSITION: Glued to top, full width, highest z-index
     <header className="fixed top-0 left-0 w-full z-50 bg-slate-900/90 backdrop-blur-md border-b border-white/5 px-3 md:px-6 py-3 md:py-4 flex items-center justify-between">
       
       {/* 1. LEFT: Logo */}

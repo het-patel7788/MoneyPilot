@@ -1,33 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom'; // Added useNavigate
-import { Home, Briefcase, Plane, Plus, ChevronRight, LayoutDashboard, History, StickyNote, Wallet, Settings, Sparkles, X } from 'lucide-react'; // Added Settings, Sparkles, X
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '@clerk/clerk-react';
+import { Home, Briefcase, Plane, Plus, ChevronRight, LayoutDashboard, History, StickyNote, Wallet, Settings, Sparkles, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import AddWalletModal from '../transactions/AddWalletModal';
+import { useWallets } from '../../context/WalletContext';
 
-const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
+const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => { } }) => {
   const location = useLocation();
-  const navigate = useNavigate(); // For redirecting after delete
+  const navigate = useNavigate();
+  const { isSignedIn } = useAuth();
+  const { wallets, addWallet, editWallet, deleteWallet } = useWallets();
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
-  
-  // NEW: Track which wallet we are editing
+
+  // Track which wallet we are editing
   const [editingWallet, setEditingWallet] = useState(null);
 
   const iconMap = { Home, Briefcase, Plane, Wallet };
-
-  const defaultWallets = [
-    { id: 'home', path: '/', iconName: 'Home', color: 'text-emerald-400', bg: 'bg-emerald-500/10', label: 'Overview', isDefault: true },
-    { id: 'business', path: '/business', iconName: 'Briefcase', color: 'text-blue-400', bg: 'bg-blue-500/10', label: 'Business', isDefault: true },
-    { id: 'travel', path: '/travel', iconName: 'Plane', color: 'text-purple-400', bg: 'bg-purple-500/10', label: 'Travel', isDefault: true },
-  ];
-
-  const [wallets, setWallets] = useState(() => {
-    try {
-      const saved = localStorage.getItem('customWallets');
-      const parsed = saved ? JSON.parse(saved) : defaultWallets;
-      return parsed[0]?.iconName ? parsed : defaultWallets;
-    } catch { return defaultWallets; }
-  });
 
   const getActiveWallet = (path) => {
     if (path === '/') return 'home';
@@ -36,8 +27,6 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
 
   const activeWallet = getActiveWallet(location.pathname);
   const [expandedWallets, setExpandedWallets] = useState([activeWallet]);
-
-  useEffect(() => { localStorage.setItem('customWallets', JSON.stringify(wallets)); }, [wallets]);
 
   useEffect(() => {
     setExpandedWallets(prev => {
@@ -54,48 +43,48 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
     );
   };
 
-  // --- CRUD OPERATIONS ---
+  // --- CRUD OPERATIONS (MongoDB-backed via WalletContext) ---
 
-  const handleAddWallet = (name) => {
-    if (wallets.length >= 7) {
-      alert("🚫 Limit Reached (Max 7 Wallets).");
-      return;
+  const handleAddWallet = async (name) => {
+    const created = await addWallet(name);
+    if (created?.path) {
+      navigate(created.path);
     }
-    const newId = name.toLowerCase().replace(/\s+/g, '-');
-    if (wallets.some(w => w.id === newId)) return;
-    
-    setWallets([...wallets, {
-      id: newId, path: `/${newId}`, iconName: 'Wallet',
-      color: 'text-yellow-400', bg: 'bg-yellow-500/10', label: name.charAt(0).toUpperCase() + name.slice(1),
-      isDefault: false // Mark as custom
-    }]);
+    if (isMobile) onClose();
   };
 
-  const handleEditWallet = (id, newName) => {
-    const updatedWallets = wallets.map(w => {
-      if (w.id === id) {
-        return { ...w, label: newName }; // Update Label only
-      }
-      return w;
-    });
-    setWallets(updatedWallets);
+  const handleEditWallet = async (id, newName) => {
+    await editWallet(id, newName);
   };
 
-  const handleDeleteWallet = (id) => {
-    const updatedWallets = wallets.filter(w => w.id !== id);
-    setWallets(updatedWallets);
-    
+  const handleDeleteWallet = async (id) => {
+    await deleteWallet(id);
     // If we are currently on the deleted wallet, go home
     if (activeWallet === id) {
       navigate('/');
     }
   };
 
+  // Open modal in "Create Mode"
+  const openNewWalletModal = () => {
+    if (!isSignedIn) {
+      if (isMobile) onClose();
+      navigate('/sign-in');
+      return;
+    }
+    setEditingWallet(null);
+    setIsModalOpen(true);
+  };
+
   // Open modal in "Edit Mode"
   const openEditModal = (e, wallet) => {
     e.preventDefault();
     e.stopPropagation();
-    setEditingWallet(wallet); // Pass data
+    if (!isSignedIn) {
+      navigate('/sign-in');
+      return;
+    }
+    setEditingWallet(wallet);
     setIsModalOpen(true);
   };
 
@@ -120,15 +109,15 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
     <>
       {/* Mobile Backdrop */}
       {isMobile && isOpen && (
-        <div 
+        <div
           className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[58] md:hidden"
           onClick={onClose}
         />
       )}
 
       <div className={`
-        ${isMobile 
-          ? 'fixed top-0 left-0 h-full w-72 z-[60] md:hidden transform transition-transform duration-300 ease-in-out' 
+        ${isMobile
+          ? 'fixed top-0 left-0 h-full w-72 z-[60] md:hidden transform transition-transform duration-300 ease-in-out'
           : 'w-20 h-full relative mt-2'
         }
         ${isMobile && !isOpen ? '-translate-x-full' : 'translate-x-0'}
@@ -137,8 +126,8 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
           onMouseEnter={() => !isMobile && setIsHovered(true)}
           onMouseLeave={() => !isMobile && setIsHovered(false)}
           className={`
-            ${isMobile 
-              ? 'h-full w-full flex flex-col py-6 px-3 bg-[#0f172a] border-r border-white/10 shadow-2xl overflow-hidden' 
+            ${isMobile
+              ? 'h-full w-full flex flex-col py-6 px-3 bg-[#0f172a] border-r border-white/10 shadow-2xl overflow-hidden'
               : 'sticky top-24 ml-2 flex flex-col py-3 px-2 rounded-2xl bg-[#0f172a] border border-white/10 shadow-2xl transition-all duration-300 ease-in-out w-20 hover:w-64 h-fit max-h-[82vh] z-[100] group'
             }
           `}
@@ -152,7 +141,7 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
                 </div>
                 <span className="font-bold text-lg text-slate-100">Wallets</span>
               </div>
-              <button 
+              <button
                 onClick={onClose}
                 className="p-2 text-slate-400 hover:text-white transition-colors"
               >
@@ -160,7 +149,8 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
               </button>
             </div>
           )}
-          <div className={`flex-1 flex flex-col gap-1 min-h-0 pb-2 pr-1 ${isMobile ? 'overflow-y-auto overflow-x-hidden custom-scrollbar' : 'overflow-y-auto overflow-x-hidden custom-scrollbar'}`}>
+
+          <div className="flex-1 flex flex-col gap-1 min-h-0 pb-2 pr-1 overflow-y-auto overflow-x-hidden custom-scrollbar">
             {wallets.map((wallet) => {
               const isActive = activeWallet === wallet.id;
               const isExpanded = expandedWallets.includes(wallet.id);
@@ -170,7 +160,7 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
 
               return (
                 <div key={wallet.id} className="flex flex-col flex-shrink-0 w-full">
-                  <div className="relative w-full group/item"> {/* Added group/item for inner hover */}
+                  <div className="relative w-full group/item">
                     {isActive && (
                       <motion.div
                         layoutId="active-dot"
@@ -193,16 +183,16 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
 
                       {/* ACTIONS AREA (Arrow + Edit) */}
                       <div className={`ml-auto flex items-center gap-1 transition-opacity duration-300 ${isMobile ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
-                        
+
                         {/* EDIT BUTTON (Only for custom wallets) */}
                         {!wallet.isDefault && (
-                           <div 
-                             onClick={(e) => openEditModal(e, wallet)}
-                             className="p-1 rounded-md hover:bg-white/20 text-slate-400 hover:text-white cursor-pointer"
-                             title="Settings"
-                           >
-                             <Settings size={14} />
-                           </div>
+                          <div
+                            onClick={(e) => openEditModal(e, wallet)}
+                            className="p-1 rounded-md hover:bg-white/20 text-slate-400 hover:text-white cursor-pointer"
+                            title="Settings"
+                          >
+                            <Settings size={14} />
+                          </div>
                         )}
 
                         {/* ARROW BUTTON */}
@@ -220,8 +210,8 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
                           {subMenus.map((sub) => {
                             const isSubActive = currentView === sub.id;
                             return (
-                              <Link 
-                                key={sub.id} 
+                              <Link
+                                key={sub.id}
                                 to={`${wallet.path}?view=${sub.id}`}
                                 onClick={handleLinkClick}
                                 className={`flex items-center gap-3 px-3 py-2 rounded-lg text-xs transition-all duration-200 ${isSubActive ? `${wallet.color} bg-white/5 font-medium` : 'text-slate-500 hover:text-slate-300 hover:bg-white/5'}`}
@@ -243,7 +233,7 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
           <div className="w-full h-[1px] bg-white/10 my-1 opacity-50 flex-shrink-0 mb-3" />
 
           {/* NEW WALLET BUTTON */}
-          <button onClick={() => { setEditingWallet(null); setIsModalOpen(true); }} className="flex-shrink-0 flex items-center gap-4 p-2.5 rounded-xl border border-dashed border-white/10 hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-400 transition-all opacity-60 hover:opacity-100 text-slate-400">
+          <button onClick={openNewWalletModal} className="flex-shrink-0 flex items-center gap-4 p-2.5 rounded-xl border border-dashed border-white/10 hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-400 transition-all opacity-60 hover:opacity-100 text-slate-400">
             <div className="min-w-[24px] flex justify-center"><Plus size={20} /></div>
             <span className={`whitespace-nowrap font-medium text-sm transition-all duration-300 ${isMobile ? 'opacity-100 translate-x-0' : 'opacity-0 group-hover:opacity-100 group-hover:translate-x-0 -translate-x-4'}`}>New Wallet</span>
           </button>
@@ -251,13 +241,13 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
       </div>
 
       {/* MODAL CONNECTION */}
-      <AddWalletModal 
-        isOpen={isModalOpen} 
-        onClose={() => { setIsModalOpen(false); setEditingWallet(null); }} 
+      <AddWalletModal
+        isOpen={isModalOpen}
+        onClose={() => { setIsModalOpen(false); setEditingWallet(null); }}
         onAdd={handleAddWallet}
-        onEdit={handleEditWallet}   // PASS EDIT FUNCTION
-        onDelete={handleDeleteWallet} // PASS DELETE FUNCTION
-        editData={editingWallet}    // PASS DATA
+        onEdit={handleEditWallet}
+        onDelete={handleDeleteWallet}
+        editData={editingWallet}
       />
 
       <style>{`
@@ -270,4 +260,5 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
     </>
   );
 };
+
 export default Sidebar;

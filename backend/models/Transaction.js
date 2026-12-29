@@ -1,14 +1,11 @@
 const mongoose = require('mongoose');
 
 const TransactionSchema = new mongoose.Schema({
-  // --- NEW SECURITY FIELD ---
   userId: {
     type: String,
-    required: true, // Every transaction MUST belong to someone
-    index: true     // Makes searching by user extremely fast
+    required: true,
+    index: true
   },
-  // --------------------------
-
   text: {
     type: String,
     trim: true,
@@ -21,6 +18,8 @@ const TransactionSchema = new mongoose.Schema({
   wallet: {
     type: String,
     required: true,
+    trim: true,
+    lowercase: true,
     default: 'personal'
   },
   category: {
@@ -41,35 +40,38 @@ const TransactionSchema = new mongoose.Schema({
     enum: ['active', 'closed'],
     default: 'active'
   },
+  exitOutcome: {
+    type: String,
+    enum: ['profit', 'loss', 'neutral', null],
+    default: null
+  },
   currentValue: {
     type: Number,
     default: 0
   },
-  // LINKING FIELDS
   parentId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Transaction',
     default: null
   },
-  rootId: { 
+  rootId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Transaction',
     default: null
   },
   imageUrl: {
-    type: String, 
+    type: String,
     required: false
   },
-  
   createdAt: {
     type: Date,
     default: Date.now
   }
 });
 
-// INDEXING (For Speed)
-// We add userId to the index so queries like "Find My Business Expenses" are instant
 TransactionSchema.index({ userId: 1, wallet: 1, type: 1 });
-TransactionSchema.index({ rootId: 1 });
+TransactionSchema.index({ userId: 1, date: -1, createdAt: -1 });
+TransactionSchema.index({ userId: 1, parentId: 1 });
+TransactionSchema.index({ userId: 1, rootId: 1 });
 
 module.exports = mongoose.model('Transaction', TransactionSchema);

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, useParams, Outlet, Navigate } from 'react-router-dom';
 import { SignIn, SignUp } from '@clerk/clerk-react';
+import { Loader } from 'lucide-react';
 
 // Import your existing components
 import Sidebar from "./components/layout/Sidebar";
@@ -8,12 +9,37 @@ import Header from "./components/layout/Header";
 import Footer from "./components/layout/Footer";
 import Dashboard from './pages/Dashboard';
 import InvestmentDetails from './pages/InvestmentDetails';
+import { WalletProvider, useWallets } from './context/WalletContext';
 
 // --- 1. HELPER COMPONENTS ---
 
 const WalletWrapper = () => {
   const { walletId } = useParams();
-  return <Dashboard walletType={walletId} />;
+  const { wallets, walletsLoading } = useWallets();
+
+  const normalized = (walletId || '').toLowerCase();
+
+  if (normalized === 'home' || normalized === 'personal') {
+    return <Navigate to="/" replace />;
+  }
+
+  if (walletsLoading) {
+    return (
+      <div className="flex h-[calc(100vh-100px)] items-center justify-center w-full">
+        <div className="flex flex-col items-center gap-4">
+          <Loader className="animate-spin text-emerald-400" size={40} />
+          <p className="text-slate-500 animate-pulse text-sm">Loading Wallet...</p>
+        </div>
+      </div>
+    );
+  }
+
+  const matchedWallet = wallets.find((w) => w.id === normalized);
+  if (!matchedWallet) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <Dashboard walletType={matchedWallet.id} walletLabel={matchedWallet.label} />;
 };
 
 const SignInPage = () => (
@@ -72,23 +98,23 @@ const Layout = () => {
 function App() {
   return (
     <Router>
-      <Routes>
-        {/* --- PUBLIC ROUTES (Login/Signup) --- */}
-        <Route path="/sign-in/*" element={<SignInPage />} />
-        <Route path="/sign-up/*" element={<SignUpPage />} />
+      <WalletProvider>
+        <Routes>
+          {/* --- PUBLIC ROUTES (Login/Signup) --- */}
+          <Route path="/sign-in/*" element={<SignInPage />} />
+          <Route path="/sign-up/*" element={<SignUpPage />} />
 
-        {/* --- MAIN APP ROUTES (Now Publicly Accessible) --- */}
-        <Route element={<Layout />}>
-          {/* Anyone can see these pages now */}
-          <Route path="/" element={<Dashboard walletType="home" />} />
-          <Route path="/:walletId" element={<WalletWrapper />} />
-          <Route path="/investment/:id" element={<InvestmentDetails />} />
-        </Route>
+          {/* --- MAIN APP ROUTES (Publicly Accessible) --- */}
+          <Route element={<Layout />}>
+            <Route path="/" element={<Dashboard walletType="home" />} />
+            <Route path="/:walletId" element={<WalletWrapper />} />
+            <Route path="/investment/:id" element={<InvestmentDetails />} />
+          </Route>
 
-        {/* Fallback */}
-        <Route path="*" element={<Navigate to="/" replace />} />
-        
-      </Routes>
+          {/* Fallback */}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </WalletProvider>
     </Router>
   );
 }

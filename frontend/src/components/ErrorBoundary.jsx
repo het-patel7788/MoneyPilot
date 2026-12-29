@@ -8,12 +8,10 @@ class ErrorBoundary extends React.Component {
   }
 
   static getDerivedStateFromError(error) {
-    // Update state so the next render will show the fallback UI.
     return { hasError: true, error };
   }
 
   componentDidCatch(error, errorInfo) {
-    // You can also log the error to an error reporting service here
     console.error("Uncaught error:", error, errorInfo);
   }
 
@@ -23,7 +21,8 @@ class ErrorBoundary extends React.Component {
 
   render() {
     if (this.state.hasError) {
-      // You can render any custom fallback UI
+      const showDetails = import.meta.env.DEV && this.state.error;
+
       return (
         <div className="min-h-screen bg-[#020617] flex items-center justify-center p-4">
           <div className="bg-[#1e293b] p-8 rounded-2xl border border-rose-500/20 shadow-2xl max-w-md w-full text-center">
@@ -32,14 +31,15 @@ class ErrorBoundary extends React.Component {
             </div>
             <h1 className="text-2xl font-bold text-white mb-2">Something went wrong</h1>
             <p className="text-slate-400 mb-6 text-sm">
-              The application encountered an unexpected error. 
-              <br />
-              <span className="font-mono text-xs text-rose-400 mt-2 block bg-black/20 p-2 rounded">
-                {this.state.error?.toString()}
-              </span>
+              The application encountered an unexpected error. Please reload to continue.
+              {showDetails && (
+                <span className="font-mono text-xs text-rose-400 mt-3 block bg-black/20 p-2 rounded break-words">
+                  {this.state.error.toString()}
+                </span>
+              )}
             </p>
-            
-            <button 
+
+            <button
               onClick={this.handleReload}
               className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl transition-all flex items-center justify-center gap-2"
             >
@@ -50,7 +50,7 @@ class ErrorBoundary extends React.Component {
       );
     }
 
-    return this.props.children; 
+    return this.props.children;
   }
 }
 

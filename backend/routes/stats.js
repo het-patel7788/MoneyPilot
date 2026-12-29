@@ -1,54 +1,56 @@
 const express = require('express');
 const router = express.Router();
-const { requireAuth } = require('@clerk/express'); // <--- 1. IMPORT GUARD
+const { requireApiAuth } = require('../middleware/auth');
 const Transaction = require('../models/Transaction');
+const { getWalletFilter } = require('../utils/wallet');
+
+const roundMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
 
 // @route   GET /api/stats (SECURED)
-router.get('/', requireAuth(), async (req, res) => { // <--- 2. ADD GUARD
-    try {
-        const { userId } = req.auth; // <--- 3. GET USER ID
-        const wallet = req.query.wallet || 'personal';
+router.get('/', requireApiAuth, async (req, res) => {
+  try {
+    const userId = req.userId;
+    const walletFilter = getWalletFilter(req.query.wallet);
 
-        // 4. FILTER BY USER ID (Critical Fix)
-        // Only find transactions that match BOTH the wallet AND the user
-        const transactions = await Transaction.find({ 
-            wallet: wallet, 
-            userId: userId 
-        });
+    const transactions = await Transaction.find({
+      wallet: walletFilter,
+      userId: userId
+    }).sort({ date: -1, createdAt: -1 });
 
-        // 1. CASH BALANCE (Liquid)
-        const cashBalance = transactions.reduce((acc, item) => {
-            if (item.status === 'closed') return acc;
-            if (item.type === 'income') return acc + item.amount;
-            if (item.type === 'expense') return acc + item.amount;
-            return acc; // Investments don't count as cash
-        }, 0);
+    // 1. CASH BALANCE (Liquid)
+    const rawCashBalance = transactions.reduce((acc, item) => {
+      if (item.status === 'closed') return acc;
+      if (item.type === 'income') return acc + Math.abs(item.amount);
+      if (item.type === 'expense') return acc - Math.abs(item.amount);
+      return acc; // Investments don't count as cash
+    }, 0);
 
-        // 2. ASSET VALUE (Locked)
-        const assetValue = transactions.reduce((acc, item) => {
-            if (item.status === 'closed') return acc;
-            if (item.type === 'investment') {
-                // If we have an updated value, use it. Otherwise, use cost basis.
-                const val = item.currentValue || item.amount; 
-                return acc + Math.abs(val);
-            }
-            return acc;
-        }, 0);
+    // 2. ASSET VALUE (Locked)
+    const rawAssetValue = transactions.reduce((acc, item) => {
+      if (item.status === 'closed') return acc;
+      if (item.type === 'investment') {
+        const hasUpdatedValue = typeof item.currentValue === 'number' && item.currentValue > 0;
+        const val = hasUpdatedValue ? item.currentValue : item.amount;
+        return acc + Math.abs(val);
+      }
+      return acc;
+    }, 0);
 
-        const netWorth = cashBalance + assetValue;
+    const cashBalance = roundMoney(rawCashBalance);
+    const assetValue = roundMoney(rawAssetValue);
+    const netWorth = roundMoney(cashBalance + assetValue);
 
-        return res.status(200).json({
-            success: true, 
-            cashBalance,
-            assetValue,
-            netWorth,
-            transactions
-        });
-
-    } catch (err) {
-        console.error(err);
-        return res.status(500).json({ success: false, error: 'Server Error' });
-    }
+    return res.status(200).json({
+      success: true,
+      cashBalance,
+      assetValue,
+      netWorth,
+      transactions
+    });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ success: false, error: 'Server Error' });
+  }
 });
 
 module.exports = router;

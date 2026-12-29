@@ -1,68 +1,163 @@
+const dotenv = require('dotenv');
+dotenv.config();
+
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-const dotenv = require('dotenv');
-const uploadRoutes = require('./routes/uploadRoutes'); // Kept your original import
 const rateLimit = require('express-rate-limit');
-dotenv.config();
+const { clerkMiddleware } = require('@clerk/express');
+const uploadRoutes = require('./routes/uploadRoutes');
 
 const app = express();
+
+// Hide Express fingerprint and trust first proxy (Render/Railway/Vercel)
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
 // ==========================================
 // 1. MIDDLEWARE (Security Fixes Added)
 // ==========================================
 
-// Limit Body Size to 10MB (Prevents server crashes from huge payloads)
-app.use(express.json({ limit: '10mb' })); 
-app.use(cors());
+// Lightweight security headers
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  next();
+});
+
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://localhost:3000',
+  ...(process.env.CLIENT_URL
+    ? process.env.CLIENT_URL.split(',').map((origin) => origin.trim()).filter(Boolean)
+    : [])
+];
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Allow requests with no origin (e.g., health checks, curl, server-to-server)
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      const err = new Error('Not allowed by CORS');
+      err.statusCode = 403;
+      return callback(err);
+    },
+    credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization']
+  })
+);
+
+// Limit JSON Body Size to 1MB (Receipts upload directly to Cloudinary)
+app.use(express.json({ limit: '1mb' }));
+
+// Attach Clerk auth state to every request
+app.use(clerkMiddleware());
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100, // Limit each IP to 100 requests per window (15 mins)
   standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
   legacyHeaders: false, // Disable the `X-RateLimit-*` headers
-  message: "Too many requests from this IP, please try again after 15 minutes"
+  message: { success: false, error: 'Too many requests from this IP, please try again after 15 minutes' }
 });
 
-app.use('/api', limiter);
-
 // ==========================================
-// 2. DATABASE CONNECTION (Retry Logic Added)
+// 2. DATABASE CONNECTION (Cached + Retry Logic)
 // ==========================================
 
-// FIX #14: Robust Connection Logic
-// If internet blinks, this tries 5 times before giving up.
+let dbPromise = null;
+
 const connectDB = async () => {
-  const maxRetries = 5;
-  let retries = 0;
-
-  while (retries < maxRetries) {
-    try {
-      await mongoose.connect(process.env.MONGO_URI);
-      console.log("✅ MongoDB Connected");
-      return; // Success!
-    } catch (err) {
-      retries++;
-      console.error(`❌ Connection attempt ${retries} failed. Retrying in 5s...`);
-      // Wait 5 seconds before retrying
-      await new Promise(res => setTimeout(res, 5000));
-    }
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
   }
 
-  console.error("🔥 Could not connect to MongoDB after 5 attempts. Exiting.");
-  process.exit(1);
+  if (dbPromise) {
+    return dbPromise;
+  }
+
+  dbPromise = (async () => {
+    const maxRetries = 5;
+    let retries = 0;
+
+    while (retries < maxRetries) {
+      try {
+        await mongoose.connect(process.env.MONGO_URI);
+        console.log('✅ MongoDB Connected');
+        return mongoose.connection;
+      } catch (err) {
+        retries++;
+        console.error(`❌ Connection attempt ${retries} failed. Retrying in 5s...`);
+        if (retries >= maxRetries) {
+          dbPromise = null;
+          throw err;
+        }
+        await new Promise((res) => setTimeout(res, 5000));
+      }
+    }
+  })();
+
+  return dbPromise;
 };
 
-// Start Database Connection
-connectDB();
+const ensureDB = async (req, res, next) => {
+  try {
+    await connectDB();
+    return next();
+  } catch (err) {
+    console.error('🔥 Database unavailable:', err);
+    return res.status(503).json({ success: false, error: 'Database unavailable' });
+  }
+};
 
 // ==========================================
 // 3. ROUTE MIDDLEWARE
 // ==========================================
-// This tells the server: "Go look in these files for the actual logic"
-app.use('/api/transaction', require('./routes/transaction'));
-app.use('/api/stats', require('./routes/stats'));
+
+// Health check (Not rate-limited so uptime checks stay reliable)
+app.get('/api/health', async (req, res) => {
+  try {
+    await connectDB();
+    return res.status(200).json({ success: true, status: 'ok', db: 'connected' });
+  } catch {
+    return res.status(503).json({ success: false, status: 'error', db: 'disconnected' });
+  }
+});
+
+app.use('/api', limiter);
+app.use('/api/transaction', ensureDB, require('./routes/transaction'));
+app.use('/api/stats', ensureDB, require('./routes/stats'));
+app.use('/api/wallets', ensureDB, require('./routes/wallet'));
 app.use('/api/upload', uploadRoutes);
 
+// Global JSON error handler (handles CORS and malformed JSON cleanly)
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.statusCode || err.status || 500;
+  if (status >= 500) {
+    console.error('Unhandled server error:', err);
+  }
+  return res.status(status).json({
+    success: false,
+    error: status < 500 ? err.message : 'Server Error'
+  });
+});
+
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+
+if (require.main === module) {
+  connectDB()
+    .then(() => {
+      app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+    })
+    .catch(() => {
+      console.error('🔥 Could not connect to MongoDB after 5 attempts. Exiting.');
+      process.exit(1);
+    });
+}
+
+module.exports = app;

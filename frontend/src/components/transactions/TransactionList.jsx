@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom';
-import { ArrowUpRight, ArrowDownLeft, Trash2, Pencil, RefreshCw, Zap, MoreVertical, FileText, X } from 'lucide-react';
+import { ArrowUpRight, ArrowDownLeft, Trash2, Pencil, RefreshCw, Zap, MoreVertical, FileText, X, Lock } from 'lucide-react';
 
 const TransactionList = ({ transactions, onDelete, onEdit }) => {
   // 1. Filter out investments
@@ -11,12 +11,10 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
     .sort((a, b) => {
       const dateA = new Date(a.date);
       const dateB = new Date(b.date);
-      
-      // Compare Dates first
+
       if (dateA < dateB) return 1;
       if (dateA > dateB) return -1;
-      
-      // If Dates are equal, compare exact Creation Time (Newest First)
+
       const timeA = new Date(a.createdAt);
       const timeB = new Date(b.createdAt);
       return timeB - timeA;
@@ -26,8 +24,8 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
   const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
   const menuRef = useRef(null);
   const [viewImageUrl, setViewImageUrl] = useState(null);
-  
-  // NEW: State to track which transaction is expanded
+
+  // State to track which transaction is expanded
   const [expandedId, setExpandedId] = useState(null);
 
   useEffect(() => {
@@ -37,13 +35,21 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
       }
     };
     const handleScroll = () => setOpenMenuId(null);
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setOpenMenuId(null);
+        setViewImageUrl(null);
+      }
+    };
 
     document.addEventListener('mousedown', handleClickOutside);
     window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('keydown', handleKeyDown);
 
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
 
@@ -53,15 +59,18 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
       setOpenMenuId(null);
     } else {
       const rect = e.currentTarget.getBoundingClientRect();
+      const menuHeight = 140;
+      const openUpward = rect.bottom + menuHeight > window.innerHeight;
       setMenuPosition({
-        top: rect.bottom + 5, 
-        left: rect.right - 192
+        top: openUpward ? Math.max(8, rect.top - menuHeight) : rect.bottom + 5,
+        left: Math.max(8, rect.right - 192)
       });
       setOpenMenuId(txId);
     }
   };
 
   const activeTx = displayTransactions.find(t => t._id === openMenuId);
+  const isActiveTxProtected = activeTx && (activeTx.category === 'Transfer' || activeTx.category === 'Trade');
 
   return (
     <>
@@ -75,7 +84,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
             const isTransfer = tx.category === 'Transfer';
             const isTrade = tx.category === 'Trade';
             const isPositive = tx.amount >= 0;
-            const isLoss = tx.text.includes('Strategy Loss');
+            const isLoss = tx.exitOutcome === 'loss' || (tx.text && tx.text.includes('Strategy Loss'));
             const domId = isTransfer ? `tx-${tx.rootId || tx.parentId || tx._id}` : undefined;
             const isExpanded = expandedId === tx._id;
 
@@ -101,6 +110,8 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                 : "text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-indigo-400 font-bold";
             }
 
+            const amountPrefix = tx.amount < 0 ? '-' : (isPositive && !isLoss ? '+' : '');
+
             return (
               <div
                 key={tx._id}
@@ -118,7 +129,6 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                     </div>
 
                     <div className="flex-1 min-w-0 pr-2">
-                      {/* TRUNCATE ensures this never breaks into multiple lines on the main feed */}
                       <p className={`font-medium text-sm truncate leading-tight ${isTransfer ? 'text-slate-400' : 'text-slate-200'}`}>
                         {tx.text}
                       </p>
@@ -128,7 +138,6 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                           {new Date(tx.date || tx.createdAt).toLocaleDateString()}
                         </p>
 
-                        {/* Show tiny receipt badge on front ONLY if not expanded */}
                         {tx.imageUrl && !isExpanded && (
                           <span className="flex items-center gap-1 text-[9px] text-emerald-400 font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-emerald-500/20 bg-emerald-500/5">
                             <FileText size={8} /> Receipt
@@ -140,7 +149,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
 
                   <div className="flex items-center gap-2 shrink-0 pl-2">
                     <span className={`block font-mono font-bold text-sm whitespace-nowrap ${textClass}`}>
-                      {isPositive && !isLoss ? '+' : ''} ${Math.abs(tx.amount).toLocaleString()}
+                      {amountPrefix}${Math.abs(tx.amount).toLocaleString()}
                     </span>
 
                     <button
@@ -156,13 +165,10 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                 {isExpanded && (
                   <div className="mt-3 pt-3 border-t border-white/5 animate-in slide-in-from-top-2 duration-200">
                     <div className="bg-black/20 p-3 rounded-lg border border-white/5">
-                      
-                      {/* PRE-WRAP ensures your long log format prints beautifully line-by-line */}
                       <p className={`text-xs whitespace-pre-wrap leading-relaxed ${isTransfer ? 'text-slate-400' : 'text-slate-300'}`}>
                         {tx.text}
                       </p>
 
-                      {/* Clickable Receipt Button moved inside the drawer */}
                       {tx.imageUrl && (
                         <button
                           onClick={(e) => {
@@ -200,19 +206,28 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
               </button>
             )}
 
-            <button
-              onClick={() => { onEdit(activeTx); setOpenMenuId(null); }}
-              className="w-full flex items-center gap-3 px-3 py-2 text-sm text-slate-300 hover:bg-white/5 rounded-lg transition-colors"
-            >
-              <Pencil size={16} /> Edit
-            </button>
+            {isActiveTxProtected ? (
+              <div className="flex items-center gap-2 px-3 py-2 text-xs text-slate-500">
+                <Lock size={14} className="shrink-0" />
+                <span>Linked investment entry</span>
+              </div>
+            ) : (
+              <>
+                <button
+                  onClick={() => { onEdit(activeTx); setOpenMenuId(null); }}
+                  className="w-full flex items-center gap-3 px-3 py-2 text-sm text-slate-300 hover:bg-white/5 rounded-lg transition-colors"
+                >
+                  <Pencil size={16} /> Edit
+                </button>
 
-            <button
-              onClick={() => { onDelete(activeTx._id); setOpenMenuId(null); }}
-              className="w-full flex items-center gap-3 px-3 py-2 text-sm text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
-            >
-              <Trash2 size={16} /> Delete
-            </button>
+                <button
+                  onClick={() => { onDelete(activeTx._id); setOpenMenuId(null); }}
+                  className="w-full flex items-center gap-3 px-3 py-2 text-sm text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
+                >
+                  <Trash2 size={16} /> Delete
+                </button>
+              </>
+            )}
           </div>
         </div>,
         document.body
