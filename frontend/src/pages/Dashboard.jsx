@@ -6,6 +6,11 @@ import {
   Plus,
   PieChart,
   ArrowRight,
+  ArrowLeft,
+  Home,
+  LayoutDashboard,
+  History,
+  StickyNote,
   Loader,
   Search,
   Filter,
@@ -30,6 +35,13 @@ import { useWallets } from '../context/WalletContext';
 import { generateLedgerTxt, downloadTxtFile } from '../utils/exportTxt';
 
 const WALLET_ICON_MAP = { User, Briefcase, Plane, Wallet };
+
+const MOBILE_WALLET_TABS = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'history', label: 'History', icon: History },
+  { id: 'investments', label: 'Investments', icon: PieChart },
+  { id: 'notes', label: 'Notes', icon: StickyNote }
+];
 
 const Dashboard = ({ walletType, walletLabel }) => {
   const { isLoaded, isSignedIn } = useAuth();
@@ -335,13 +347,42 @@ const Dashboard = ({ walletType, walletLabel }) => {
   return (
     <div className="animate-fade-in w-full min-w-0 overflow-x-hidden pl-0 md:pl-6 mt-2">
 
+      {/* MOBILE QUICK BACK BAR (Individual wallets only) */}
+      {!isHome && (
+        <div className="flex md:hidden items-center justify-between gap-2 mb-3">
+          {activeView === 'dashboard' ? (
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/80 border border-white/10 text-xs font-semibold text-slate-300 active:scale-95 transition-all"
+            >
+              <ArrowLeft size={14} /> Home
+            </Link>
+          ) : (
+            <>
+              <Link
+                to="?view=dashboard"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/80 border border-white/10 text-xs font-semibold text-slate-300 active:scale-95 transition-all"
+              >
+                <ArrowLeft size={14} /> {displayWalletName}
+              </Link>
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/80 border border-white/10 text-xs font-semibold text-emerald-400 active:scale-95 transition-all"
+              >
+                <Home size={13} /> Home
+              </Link>
+            </>
+          )}
+        </div>
+      )}
+
       {/* HEADER */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5 md:mb-6">
+      <div className={`flex flex-col sm:flex-row sm:items-end justify-between gap-4 ${!isHome ? 'mb-4 md:mb-6' : 'mb-5 md:mb-6'}`}>
         <div>
           <h1 className="text-3xl md:text-4xl font-bold mb-1.5 text-white">
             {displayWalletName} <span className={currentTheme.color}>Dashboard</span>
           </h1>
-          <p className="text-gray-400 text-sm md:text-base">
+          <p className={`text-gray-400 text-sm md:text-base ${!isHome && activeView !== 'dashboard' ? 'hidden md:block' : ''}`}>
             {isHome
               ? 'Combined net worth across all wallets — pick any wallet below to manage transactions.'
               : `Welcome to your ${displayWalletName.toLowerCase()} command center.`}
@@ -374,6 +415,30 @@ const Dashboard = ({ walletType, walletLabel }) => {
           </div>
         )}
       </div>
+
+      {/* MOBILE IN-WALLET VIEW TABS (One-tap switch without opening drawer) */}
+      {!isHome && (
+        <div className="flex md:hidden items-center gap-1 p-1 mb-5 rounded-xl bg-slate-900/70 border border-white/5 overflow-x-auto">
+          {MOBILE_WALLET_TABS.map((tab) => {
+            const IconComp = tab.icon;
+            const isTabActive = activeView === tab.id;
+            return (
+              <Link
+                key={tab.id}
+                to={`?view=${tab.id}`}
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                  isTabActive
+                    ? `bg-white/10 ${currentTheme.color} shadow-sm`
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <IconComp size={14} className="shrink-0" />
+                <span>{tab.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      )}
 
       {/* GUEST PREVIEW BANNER */}
       {!isSignedIn && !guestBannerDismissed && (
