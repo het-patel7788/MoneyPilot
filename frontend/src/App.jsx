@@ -8,6 +8,7 @@ import Sidebar from "./components/layout/Sidebar";
 import Header from "./components/layout/Header";
 import Footer from "./components/layout/Footer";
 import CurrencyModal from "./components/common/CurrencyModal";
+import QuickGuideModal from "./components/common/QuickGuideModal";
 import Dashboard from './pages/Dashboard';
 import InvestmentDetails from './pages/InvestmentDetails';
 import { WalletProvider, useWallets } from './context/WalletContext';
@@ -59,32 +60,46 @@ const SignUpPage = () => (
 // --- 2. THE LAYOUT (Using Outlet) ---
 const Layout = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
 
   const toggleMobileMenu = () => {
     setIsMobileMenuOpen(!isMobileMenuOpen);
+  };
+
+  const openGuide = () => {
+    setIsGuideOpen(true);
   };
 
   return (
     <div className="min-h-screen bg-[#0f172a] text-white flex flex-col relative overflow-x-hidden">
       {/* HEADER */}
       <div className="relative z-50">
-        <Header toggleMobileMenu={toggleMobileMenu} isMobileMenuOpen={isMobileMenuOpen} />
+        <Header
+          toggleMobileMenu={toggleMobileMenu}
+          isMobileMenuOpen={isMobileMenuOpen}
+          onOpenGuide={openGuide}
+        />
       </div>
 
       {/* SIDEBAR - Mobile (Overlay) - Outside main container for proper z-index */}
-      <Sidebar isMobile={true} isOpen={isMobileMenuOpen} onClose={() => setIsMobileMenuOpen(false)} />
+      <Sidebar
+        isMobile={true}
+        isOpen={isMobileMenuOpen}
+        onClose={() => setIsMobileMenuOpen(false)}
+        onOpenGuide={openGuide}
+      />
 
       <div className="flex flex-1 w-full min-w-0 pt-16 md:pt-20 pb-10 relative z-0">
         {/* SIDEBAR - Desktop */}
         <aside className="hidden md:block w-20 flex-none relative z-40">
           <div className="sticky top-28 h-fit">
-            <Sidebar />
+            <Sidebar onOpenGuide={openGuide} />
           </div>
         </aside>
 
         {/* MAIN CONTENT */}
-        <main className="flex-1 min-w-0 px-3 md:px-6 min-h-[60vh] relative z-0 overflow-x-hidden">
-          <Outlet />
+        <main className="flex-1 min-w-0 px-3 md:px-6 min-h-[calc(100vh-4rem)] md:min-h-[calc(100vh-5rem)] relative z-0 overflow-x-hidden">
+          <Outlet context={{ onOpenGuide: openGuide }} />
         </main>
       </div>
 
@@ -92,6 +107,9 @@ const Layout = () => {
       <div className="relative z-0 bg-[#0f172a] border-t border-white/5 mt-auto">
         <Footer />
       </div>
+
+      {/* QUICK GUIDE MODAL */}
+      <QuickGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
     </div>
   );
 };

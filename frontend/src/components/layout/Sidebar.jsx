@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
-import { Home, User, Briefcase, Plane, Plus, ChevronRight, LayoutDashboard, History, StickyNote, Wallet, Settings, Sparkles, X } from 'lucide-react';
+import { Home, User, Briefcase, Plane, Plus, ChevronRight, LayoutDashboard, History, StickyNote, Wallet, Settings, Sparkles, X, HelpCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import AddWalletModal from '../transactions/AddWalletModal';
 import { useWallets } from '../../context/WalletContext';
 
-const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
+const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {}, onOpenGuide = () => {} }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { isSignedIn } = useAuth();
@@ -88,6 +88,11 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
     setIsModalOpen(true);
   };
 
+  const handleOpenGuide = () => {
+    if (isMobile) onClose();
+    onOpenGuide();
+  };
+
   const currentView = new URLSearchParams(location.search).get('view') || 'dashboard';
 
   const subMenus = [
@@ -141,6 +146,7 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
                 <span className="font-bold text-lg text-slate-100">Navigation</span>
               </div>
               <button
+                type="button"
                 onClick={onClose}
                 className="p-2 text-slate-400 hover:text-white transition-colors"
               >
@@ -241,11 +247,29 @@ const Sidebar = ({ isMobile = false, isOpen = false, onClose = () => {} }) => {
 
           <div className="w-full h-[1px] bg-white/10 my-1 opacity-50 flex-shrink-0 mb-3" />
 
-          {/* NEW WALLET BUTTON */}
-          <button onClick={openNewWalletModal} className="flex-shrink-0 flex items-center gap-4 p-2.5 rounded-xl border border-dashed border-white/10 hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-400 transition-all opacity-60 hover:opacity-100 text-slate-400">
-            <div className="min-w-[24px] flex justify-center"><Plus size={20} /></div>
-            <span className={`whitespace-nowrap font-medium text-sm transition-all duration-300 ${isMobile ? 'opacity-100 translate-x-0' : 'opacity-0 group-hover:opacity-100 group-hover:translate-x-0 -translate-x-4'}`}>New Wallet</span>
-          </button>
+          {/* BOTTOM ACTIONS: NEW WALLET (+ QUICK GUIDE ON MOBILE ONLY) */}
+          <div className="flex flex-col gap-1.5 flex-shrink-0">
+            <button
+              type="button"
+              onClick={openNewWalletModal}
+              className="flex items-center gap-4 p-2.5 rounded-xl border border-dashed border-white/10 hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-400 transition-all opacity-60 hover:opacity-100 text-slate-400 cursor-pointer"
+            >
+              <div className="min-w-[24px] flex justify-center"><Plus size={20} /></div>
+              <span className={`whitespace-nowrap font-medium text-sm transition-all duration-300 ${isMobile ? 'opacity-100 translate-x-0' : 'opacity-0 group-hover:opacity-100 group-hover:translate-x-0 -translate-x-4'}`}>New Wallet</span>
+            </button>
+
+            {isMobile && (
+              <button
+                type="button"
+                onClick={handleOpenGuide}
+                title="Quick Guide"
+                className="flex items-center gap-4 p-2.5 rounded-xl hover:bg-white/5 hover:text-emerald-300 transition-all opacity-75 hover:opacity-100 text-slate-400 cursor-pointer"
+              >
+                <div className="min-w-[24px] flex justify-center"><HelpCircle size={20} /></div>
+                <span className="whitespace-nowrap font-medium text-sm">Quick Guide</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

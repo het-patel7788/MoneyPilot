@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useLocation, Link, useNavigate } from 'react-router-dom';
+import { useLocation, Link, useNavigate, useOutletContext } from 'react-router-dom';
 import { useAuth } from "@clerk/clerk-react";
 import useAxios from '../api/axios';
 import {
@@ -49,6 +49,7 @@ const Dashboard = ({ walletType, walletLabel }) => {
   const axios = useAxios();
   const { currency, formatMoney, refreshPreferences } = useCurrency();
   const { wallets } = useWallets();
+  const { onOpenGuide } = useOutletContext() || {};
 
   const [netWorth, setNetWorth] = useState(0);
   const [cashBalance, setCashBalance] = useState(0);
@@ -288,6 +289,22 @@ const Dashboard = ({ walletType, walletLabel }) => {
     [isHome, transactions]
   );
 
+  // --- LATEST 4 ITEMS FOR WALLET DASHBOARD RECENT ACTIVITY ---
+  const recentActivity = useMemo(() => {
+    if (isHome) return [];
+    return combinedLedger
+      .filter((tx) => tx.isInvestmentSummary || tx.type !== 'investment')
+      .sort((a, b) => {
+        const dateA = new Date(a.date || a.createdAt).getTime();
+        const dateB = new Date(b.date || b.createdAt).getTime();
+        if (dateA !== dateB) return dateB - dateA;
+        const timeA = new Date(a.createdAt || a.date).getTime();
+        const timeB = new Date(b.createdAt || b.date).getTime();
+        return timeB - timeA;
+      })
+      .slice(0, 4);
+  }, [isHome, combinedLedger]);
+
   const filterTransactions = (txs) => {
     const query = searchTerm.trim().toLowerCase();
     return txs.filter((t) => {
@@ -452,6 +469,15 @@ const Dashboard = ({ walletType, walletLabel }) => {
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            {onOpenGuide && (
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                className="px-3.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-semibold text-xs transition-colors"
+              >
+                How it works
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate('/sign-in')}
@@ -527,29 +553,71 @@ const Dashboard = ({ walletType, walletLabel }) => {
               </div>
             </div>
           ) : (
-            /* INDIVIDUAL WALLET: NET WORTH + ADD TRANSACTION */
-            <div className="flex flex-col md:flex-row gap-4 md:gap-6 items-stretch">
-              <div className="flex-1 p-6 md:p-8 rounded-2xl bg-[#1e293b] border border-white/5 shadow-xl flex flex-col justify-between gap-6">
-                <div>
-                  <h3 className="text-slate-400 text-xs md:text-sm font-medium uppercase tracking-wider">{currentTheme.text}</h3>
-                  <p className={`text-4xl md:text-5xl font-bold mt-2 ${currentTheme.color} drop-shadow-[0_0_15px_rgba(255,255,255,0.1)]`}>
-                    {formatMoney(netWorth, { spaced: true })}
-                  </p>
+            /* INDIVIDUAL WALLET: NET WORTH + ADD TRANSACTION + RECENT ACTIVITY */
+            <div className="space-y-6">
+              <div className="flex flex-col md:flex-row gap-4 md:gap-6 items-stretch">
+                <div className="flex-1 p-6 md:p-8 rounded-2xl bg-[#1e293b] border border-white/5 shadow-xl flex flex-col justify-between gap-6">
+                  <div>
+                    <h3 className="text-slate-400 text-xs md:text-sm font-medium uppercase tracking-wider">{currentTheme.text}</h3>
+                    <p className={`text-4xl md:text-5xl font-bold mt-2 ${currentTheme.color} drop-shadow-[0_0_15px_rgba(255,255,255,0.1)]`}>
+                      {formatMoney(netWorth, { spaced: true })}
+                    </p>
+                  </div>
+                  <div className="pt-5 border-t border-white/10 grid grid-cols-2 gap-6">
+                    <div><p className="text-[10px] md:text-xs text-slate-400 uppercase tracking-wider">Cash Available</p><p className="text-lg font-bold text-emerald-400 mt-1">{formatMoney(cashBalance, { spaced: true })}</p></div>
+                    <div><p className="text-[10px] md:text-xs text-slate-400 uppercase tracking-wider">Invested Assets</p><p className="text-lg font-bold text-purple-400 mt-1">{formatMoney(assetValue, { spaced: true })}</p></div>
+                  </div>
                 </div>
-                <div className="pt-5 border-t border-white/10 grid grid-cols-2 gap-6">
-                  <div><p className="text-[10px] md:text-xs text-slate-400 uppercase tracking-wider">Cash Available</p><p className="text-lg font-bold text-emerald-400 mt-1">{formatMoney(cashBalance, { spaced: true })}</p></div>
-                  <div><p className="text-[10px] md:text-xs text-slate-400 uppercase tracking-wider">Invested Assets</p><p className="text-lg font-bold text-purple-400 mt-1">{formatMoney(assetValue, { spaced: true })}</p></div>
+
+                <div onClick={() => { setEditTransaction(null); setIsModalOpen(true); }} className="group cursor-pointer flex-1 p-4 md:p-8 rounded-2xl bg-gradient-to-br from-emerald-500/10 to-emerald-500/5 border border-dashed border-emerald-500/30 hover:border-emerald-500/60 transition-all duration-300 flex flex-row md:flex-col items-center justify-center gap-4 md:gap-4 text-center min-h-[80px] md:min-h-[180px]">
+                  <div className="p-2 md:p-4 rounded-full bg-emerald-500/20 text-emerald-400 group-hover:scale-110 group-hover:bg-emerald-500 group-hover:text-white transition-all duration-300 shadow-lg shadow-emerald-500/10">
+                    <Plus size={24} className="md:w-8 md:h-8" />
+                  </div>
+                  <div className="text-left md:text-center">
+                    <h3 className="text-emerald-400 font-bold text-base md:text-lg group-hover:text-emerald-300">Add Transaction</h3>
+                    <p className="text-slate-500 text-xs md:text-sm mt-0.5 md:mt-1 hidden xs:block">Income, Expense, or Investment</p>
+                  </div>
                 </div>
               </div>
 
-              <div onClick={() => { setEditTransaction(null); setIsModalOpen(true); }} className="group cursor-pointer flex-1 p-4 md:p-8 rounded-2xl bg-gradient-to-br from-emerald-500/10 to-emerald-500/5 border border-dashed border-emerald-500/30 hover:border-emerald-500/60 transition-all duration-300 flex flex-row md:flex-col items-center justify-center gap-4 md:gap-4 text-center min-h-[80px] md:min-h-[180px]">
-                <div className="p-2 md:p-4 rounded-full bg-emerald-500/20 text-emerald-400 group-hover:scale-110 group-hover:bg-emerald-500 group-hover:text-white transition-all duration-300 shadow-lg shadow-emerald-500/10">
-                  <Plus size={24} className="md:w-8 md:h-8" />
+              {/* RECENT ACTIVITY PREVIEW */}
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Recent Activity
+                  </h2>
+                  {recentActivity.length > 0 && (
+                    <Link
+                      to="?view=history"
+                      className={`inline-flex items-center gap-1 text-xs font-semibold ${currentTheme.color} hover:opacity-80 transition-opacity`}
+                    >
+                      <span>View All</span>
+                      <ArrowRight size={13} />
+                    </Link>
+                  )}
                 </div>
-                <div className="text-left md:text-center">
-                  <h3 className="text-emerald-400 font-bold text-base md:text-lg group-hover:text-emerald-300">Add Transaction</h3>
-                  <p className="text-slate-500 text-xs md:text-sm mt-0.5 md:mt-1 hidden xs:block">Income, Expense, or Investment</p>
-                </div>
+
+                {recentActivity.length > 0 ? (
+                  <div className="bg-slate-900/50 p-3.5 md:p-5 rounded-2xl border border-white/5">
+                    <TransactionList
+                      transactions={recentActivity}
+                      onDelete={handleDeleteTransaction}
+                      onEdit={handleEdit}
+                    />
+                  </div>
+                ) : (
+                  <div className="p-8 rounded-2xl bg-slate-900/40 border border-white/5 border-dashed flex flex-col items-center justify-center text-center gap-2">
+                    <div className="p-2.5 rounded-xl bg-slate-800/80 text-slate-500">
+                      <History size={18} />
+                    </div>
+                    <p className="text-sm font-medium text-slate-300">
+                      No activity in {displayWalletName} yet
+                    </p>
+                    <p className="text-xs text-slate-500 max-w-xs">
+                      Tap Add Transaction above to log your first income, expense, or investment.
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           )}

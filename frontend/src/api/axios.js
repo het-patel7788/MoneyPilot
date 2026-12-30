@@ -10,8 +10,11 @@ const useAxios = () => {
   const { getToken } = useAuth();
 
   const axiosInstance = useMemo(() => {
+    const rawBaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+    const baseURL = rawBaseUrl.replace(/\/+$/, '');
+
     const instance = axios.create({
-      baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000',
+      baseURL,
       timeout: 20000
     });
 
