@@ -19,7 +19,7 @@ const WalletSchema = new mongoose.Schema({
   },
   iconName: {
     type: String,
-    enum: ['Home', 'Briefcase', 'Plane', 'Wallet'],
+    enum: ['Home', 'User', 'Briefcase', 'Plane', 'Wallet'],
     default: 'Wallet'
   },
   color: {

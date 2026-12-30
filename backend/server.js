@@ -31,7 +31,7 @@ if (missingCriticalEnv.length > 0) {
 
 const app = express();
 
-// Hide Express fingerprint and trust first proxy (Render/Railway/Vercel)
+// Hide Express fingerprint and trust first proxy (Vercel/Render/Railway)
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
@@ -52,7 +52,10 @@ const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:3000',
   ...(process.env.CLIENT_URL
-    ? process.env.CLIENT_URL.split(',').map((origin) => origin.trim()).filter(Boolean)
+    ? process.env.CLIENT_URL
+        .split(',')
+        .map((origin) => origin.trim().replace(/\/+$/, ''))
+        .filter(Boolean)
     : [])
 ];
 
@@ -80,15 +83,36 @@ app.use(clerkMiddleware());
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // Limit each IP to 100 requests per window (15 mins)
-  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
-  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
   message: { success: false, error: 'Too many requests from this IP, please try again after 15 minutes' }
+});
+
+const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many upload requests. Please try again shortly.' }
+});
+
+const resetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many reset attempts. Please try again later.' }
 });
 
 // ==========================================
 // 2. ROUTE MIDDLEWARE
 // ==========================================
+
+// Root status route
+app.get('/', (req, res) => {
+  return res.status(200).json({ success: true, service: 'MoneyPilot API', status: 'ok' });
+});
 
 // Health check (Not rate-limited so uptime checks stay reliable)
 app.get('/api/health', async (req, res) => {
@@ -101,11 +125,12 @@ app.get('/api/health', async (req, res) => {
 });
 
 app.use('/api', limiter);
+app.use('/api/preferences/currency/reset', resetLimiter);
 app.use('/api/transaction', ensureDB, require('./routes/transaction'));
 app.use('/api/stats', ensureDB, require('./routes/stats'));
 app.use('/api/wallets', ensureDB, require('./routes/wallet'));
 app.use('/api/preferences', ensureDB, require('./routes/preference'));
-app.use('/api/upload', uploadRoutes);
+app.use('/api/upload', uploadLimiter, uploadRoutes);
 
 // Catch-all JSON 404 for unknown API endpoints
 app.use('/api', (req, res) => {

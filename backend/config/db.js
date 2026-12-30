@@ -19,24 +19,29 @@ const connectDB = async () => {
     return dbPromise;
   }
 
+  const isServerless = Boolean(process.env.VERCEL);
+  const maxRetries = isServerless ? 2 : 5;
+  const retryDelayMs = isServerless ? 1000 : 5000;
+  const timeoutMs = isServerless ? 5000 : 10000;
+
   dbPromise = (async () => {
-    const maxRetries = 5;
     let retries = 0;
 
     while (retries < maxRetries) {
       try {
         await mongoose.connect(process.env.MONGO_URI, {
-          serverSelectionTimeoutMS: 10000
+          serverSelectionTimeoutMS: timeoutMs,
+          maxPoolSize: 10
         });
         console.log('✅ MongoDB Connected');
         return mongoose.connection;
       } catch (err) {
         retries++;
-        console.error(`❌ Connection attempt ${retries} failed. Retrying in 5s...`);
+        console.error(`❌ Connection attempt ${retries} failed.`);
         if (retries >= maxRetries) {
           throw err;
         }
-        await new Promise((res) => setTimeout(res, 5000));
+        await new Promise((res) => setTimeout(res, retryDelayMs));
       }
     }
   })().finally(() => {

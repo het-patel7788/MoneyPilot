@@ -3,11 +3,18 @@ const Transaction = require('../models/Transaction');
 const { DEFAULT_CURRENCY, formatCurrencyAmount } = require('./currency');
 
 const VALID_TYPES = new Set(['income', 'expense', 'investment']);
+const RESERVED_CATEGORIES = new Set(['transfer', 'trade']);
+const MAX_MONEY_AMOUNT = 1e12;
 
 // Basic Sanitization (preserves apostrophes like "Domino's")
 const sanitize = (str) => {
   if (typeof str !== 'string') return '';
   return str.trim().replace(/[<>"`]/g, '').substring(0, 200);
+};
+
+const isReservedCategory = (category) => {
+  if (typeof category !== 'string') return false;
+  return RESERVED_CATEGORIES.has(category.trim().toLowerCase());
 };
 
 const roundMoney = (val) => Math.round(val * 100) / 100;
@@ -213,7 +220,10 @@ const buildExitDetails = ({
 
 module.exports = {
   VALID_TYPES,
+  RESERVED_CATEGORIES,
+  MAX_MONEY_AMOUNT,
   sanitize,
+  isReservedCategory,
   roundMoney,
   parseFiniteNumber,
   normalizeAmountByType,

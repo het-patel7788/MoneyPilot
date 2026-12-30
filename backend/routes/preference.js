@@ -118,7 +118,7 @@ router.post('/currency/reset', requireApiAuth, async (req, res) => {
     });
 
     if (receiptUrls.length > 0) {
-      await Promise.allSettled(receiptUrls.map(deleteReceiptByUrl));
+      await Promise.allSettled(receiptUrls.map((url) => deleteReceiptByUrl(url, userId)));
     }
 
     return res.status(200).json({

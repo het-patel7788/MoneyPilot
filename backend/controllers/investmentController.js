@@ -4,6 +4,7 @@ const UserPreference = require('../models/UserPreference');
 const { DEFAULT_CURRENCY } = require('../utils/currency');
 const { isAllowedReceiptUrl, deleteReceiptByUrl } = require('../utils/cloudinary');
 const {
+  MAX_MONEY_AMOUNT,
   sanitize,
   roundMoney,
   parseFiniteNumber,
@@ -83,6 +84,15 @@ const withdrawInvestment = async (req, res) => {
     const withdrawAmount = roundMoney(rawWithdraw);
     const remainingAmount = roundMoney(rawRemaining);
     const totalValue = roundMoney(rawTotal);
+
+    if (
+      withdrawAmount > MAX_MONEY_AMOUNT ||
+      remainingAmount > MAX_MONEY_AMOUNT ||
+      totalValue > MAX_MONEY_AMOUNT
+    ) {
+      return res.status(400).json({ success: false, error: 'Amounts exceed the maximum allowed limit.' });
+    }
+
     const isWriteOff =
       req.body.isWriteOff === true &&
       totalValue === 0 &&
@@ -238,8 +248,11 @@ const editRootInvestment = async (req, res) => {
     let newAmount = Math.abs(rootTx.amount);
     if (req.body.amount !== undefined) {
       const parsedAmount = parseFiniteNumber(req.body.amount);
-      if (parsedAmount === null || parsedAmount <= 0) {
-        return res.status(400).json({ success: false, error: 'Principal amount must be greater than 0.' });
+      if (parsedAmount === null || parsedAmount <= 0 || parsedAmount > MAX_MONEY_AMOUNT) {
+        return res.status(400).json({
+          success: false,
+          error: 'Principal amount must be greater than 0 and within allowed limits.'
+        });
       }
       newAmount = roundMoney(Math.abs(parsedAmount));
     }
@@ -262,7 +275,7 @@ const editRootInvestment = async (req, res) => {
     let newImageUrl = rootTx.imageUrl;
     if (req.body.imageUrl !== undefined) {
       const candidate = req.body.imageUrl ? String(req.body.imageUrl).trim() : null;
-      if (!isAllowedReceiptUrl(candidate)) {
+      if (candidate !== rootTx.imageUrl && !isAllowedReceiptUrl(candidate, userId)) {
         return res.status(400).json({ success: false, error: 'Invalid receipt image URL.' });
       }
       newImageUrl = candidate;
@@ -348,7 +361,7 @@ const editRootInvestment = async (req, res) => {
     });
 
     if (oldImageUrl && oldImageUrl !== newImageUrl) {
-      await deleteReceiptByUrl(oldImageUrl);
+      await deleteReceiptByUrl(oldImageUrl, userId);
     }
 
     return res.status(200).json({ success: true, rolledBackCount });
@@ -380,6 +393,10 @@ const editExitEvent = async (req, res) => {
 
     if (totalValue < 0 || withdrawAmount < 0) {
       return res.status(400).json({ success: false, error: 'Amounts cannot be negative.' });
+    }
+
+    if (totalValue > MAX_MONEY_AMOUNT || withdrawAmount > MAX_MONEY_AMOUNT) {
+      return res.status(400).json({ success: false, error: 'Amounts exceed the maximum allowed limit.' });
     }
 
     if (withdrawAmount > totalValue) {
@@ -656,7 +673,7 @@ const deleteInvestmentFamily = async (req, res) => {
     });
 
     if (receiptUrls.length > 0) {
-      await Promise.allSettled(receiptUrls.map(deleteReceiptByUrl));
+      await Promise.allSettled(receiptUrls.map((url) => deleteReceiptByUrl(url, userId)));
     }
 
     return res.status(200).json({ success: true });

@@ -1,15 +1,47 @@
 const mongoose = require('mongoose');
 const Transaction = require('../models/Transaction');
-const { normalizeWallet } = require('../utils/wallet');
+const Wallet = require('../models/Wallet');
+const {
+  DEFAULT_WALLET_SLUGS,
+  FORBIDDEN_TX_WALLETS,
+  normalizeWallet
+} = require('../utils/wallet');
 const { isAllowedReceiptUrl, deleteReceiptByUrl } = require('../utils/cloudinary');
 const {
   VALID_TYPES,
+  MAX_MONEY_AMOUNT,
   sanitize,
+  isReservedCategory,
   parseFiniteNumber,
   normalizeAmountByType,
   createDoc,
   runWithOptionalTransaction
 } = require('../utils/transactionHelpers');
+
+const validateTargetWallet = async (userId, rawWallet) => {
+  const wallet = normalizeWallet(sanitize(rawWallet));
+  if (FORBIDDEN_TX_WALLETS.has(wallet)) {
+    return { error: 'Invalid wallet selected.' };
+  }
+  if (!DEFAULT_WALLET_SLUGS.has(wallet)) {
+    const exists = await Wallet.exists({ userId, slug: wallet });
+    if (!exists) {
+      return { error: 'Selected wallet does not exist.' };
+    }
+  }
+  return { wallet };
+};
+
+const hasInvestmentLifecycleEvents = async (userId, transactionId) => {
+  return Boolean(
+    await Transaction.exists({
+      userId,
+      _id: { $ne: transactionId },
+      category: { $ne: 'Transfer' },
+      $or: [{ parentId: transactionId }, { rootId: transactionId }]
+    })
+  );
+};
 
 // GET ALL TRANSACTIONS (Only for the logged-in user)
 const getTransactions = async (req, res) => {
@@ -31,7 +63,7 @@ const createTransaction = async (req, res) => {
     const { date, deductFromWallet } = req.body;
     const imageUrl = req.body.imageUrl ? String(req.body.imageUrl).trim() : null;
 
-    if (!isAllowedReceiptUrl(imageUrl)) {
+    if (!isAllowedReceiptUrl(imageUrl, userId)) {
       return res.status(400).json({ success: false, error: 'Invalid receipt image URL.' });
     }
 
@@ -41,14 +73,30 @@ const createTransaction = async (req, res) => {
     }
 
     const parsedAmount = parseFiniteNumber(req.body.amount);
-    if (parsedAmount === null || Math.abs(parsedAmount) <= 0) {
-      return res.status(400).json({ success: false, error: 'Amount must be a valid number greater than 0.' });
+    if (parsedAmount === null || Math.abs(parsedAmount) <= 0 || Math.abs(parsedAmount) > MAX_MONEY_AMOUNT) {
+      return res.status(400).json({
+        success: false,
+        error: 'Amount must be a valid number greater than 0 and within allowed limits.'
+      });
+    }
+
+    const rawCategory = sanitize(req.body.category);
+    if (type !== 'investment' && isReservedCategory(rawCategory)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Category "Transfer" and "Trade" are reserved for investment records.'
+      });
+    }
+
+    const walletCheck = await validateTargetWallet(userId, req.body.wallet);
+    if (walletCheck.error) {
+      return res.status(400).json({ success: false, error: walletCheck.error });
     }
 
     const normalizedAmount = normalizeAmountByType(parsedAmount, type);
     const text = sanitize(req.body.text) || 'Untitled Transaction';
-    const category = type === 'investment' ? 'Investment' : (sanitize(req.body.category) || 'General');
-    const wallet = normalizeWallet(sanitize(req.body.wallet));
+    const category = type === 'investment' ? 'Investment' : (rawCategory || 'General');
+    const wallet = walletCheck.wallet;
     const txDate = date ? new Date(date) : new Date();
 
     if (Number.isNaN(txDate.getTime())) {
@@ -131,16 +179,18 @@ const deleteTransaction = async (req, res) => {
     }
 
     if (transaction.type === 'investment') {
-      const hasChildInvestment = await Transaction.findOne({
-        parentId: transaction._id,
-        userId: req.userId,
-        type: 'investment'
-      });
-
-      if (hasChildInvestment) {
+      if (transaction.parentId) {
         return res.status(400).json({
           success: false,
-          error: 'Cannot delete: This investment has a rollover history. Manage it from Investment Details.'
+          error: 'Rollover investment entries cannot be deleted directly. Manage them from Investment Details.'
+        });
+      }
+
+      const hasLifecycle = await hasInvestmentLifecycleEvents(req.userId, transaction._id);
+      if (hasLifecycle) {
+        return res.status(400).json({
+          success: false,
+          error: 'Cannot delete: This investment has exit or rollover history. Manage it from Investment Details.'
         });
       }
     }
@@ -163,7 +213,7 @@ const deleteTransaction = async (req, res) => {
     });
 
     if (receiptUrls.length > 0) {
-      await Promise.allSettled(receiptUrls.map(deleteReceiptByUrl));
+      await Promise.allSettled(receiptUrls.map((url) => deleteReceiptByUrl(url, req.userId)));
     }
 
     return res.status(200).json({ success: true, data: {} });
@@ -199,6 +249,23 @@ const updateTransaction = async (req, res) => {
       });
     }
 
+    if (existing.type === 'investment') {
+      if (existing.parentId) {
+        return res.status(400).json({
+          success: false,
+          error: 'Rollover investment entries cannot be edited directly. Use Investment Details.'
+        });
+      }
+
+      const hasLifecycle = await hasInvestmentLifecycleEvents(req.userId, existing._id);
+      if (hasLifecycle) {
+        return res.status(400).json({
+          success: false,
+          error: 'Investments with exit or rollover history must be edited from Investment Details.'
+        });
+      }
+    }
+
     const updates = {};
 
     let effectiveType = existing.type;
@@ -222,13 +289,27 @@ const updateTransaction = async (req, res) => {
     }
 
     if (req.body.category !== undefined) {
+      const rawCategory = sanitize(req.body.category);
+      if (effectiveType !== 'investment' && isReservedCategory(rawCategory)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Category "Transfer" and "Trade" are reserved for investment records.'
+        });
+      }
       updates.category = effectiveType === 'investment'
         ? 'Investment'
-        : (sanitize(req.body.category) || 'General');
+        : (rawCategory || 'General');
     }
 
     if (req.body.wallet !== undefined) {
-      updates.wallet = normalizeWallet(sanitize(req.body.wallet));
+      const candidateWallet = normalizeWallet(sanitize(req.body.wallet));
+      if (candidateWallet !== existing.wallet) {
+        const walletCheck = await validateTargetWallet(req.userId, req.body.wallet);
+        if (walletCheck.error) {
+          return res.status(400).json({ success: false, error: walletCheck.error });
+        }
+        updates.wallet = walletCheck.wallet;
+      }
     }
 
     if (req.body.date !== undefined) {
@@ -241,7 +322,7 @@ const updateTransaction = async (req, res) => {
 
     if (req.body.imageUrl !== undefined) {
       const nextImageUrl = req.body.imageUrl ? String(req.body.imageUrl).trim() : null;
-      if (!isAllowedReceiptUrl(nextImageUrl)) {
+      if (nextImageUrl !== existing.imageUrl && !isAllowedReceiptUrl(nextImageUrl, req.userId)) {
         return res.status(400).json({ success: false, error: 'Invalid receipt image URL.' });
       }
       updates.imageUrl = nextImageUrl;
@@ -252,8 +333,11 @@ const updateTransaction = async (req, res) => {
         ? parseFiniteNumber(req.body.amount)
         : Math.abs(existing.amount);
 
-      if (baseAmount === null || Math.abs(baseAmount) <= 0) {
-        return res.status(400).json({ success: false, error: 'Amount must be a valid number greater than 0.' });
+      if (baseAmount === null || Math.abs(baseAmount) <= 0 || Math.abs(baseAmount) > MAX_MONEY_AMOUNT) {
+        return res.status(400).json({
+          success: false,
+          error: 'Amount must be a valid number greater than 0 and within allowed limits.'
+        });
       }
       updates.amount = normalizeAmountByType(baseAmount, effectiveType);
     }
@@ -292,7 +376,7 @@ const updateTransaction = async (req, res) => {
       updates.imageUrl !== undefined &&
       existing.imageUrl !== updates.imageUrl
     ) {
-      await deleteReceiptByUrl(existing.imageUrl);
+      await deleteReceiptByUrl(existing.imageUrl, req.userId);
     }
 
     return res.status(200).json({ success: true, data: updatedTransaction });

@@ -4,6 +4,7 @@ const { requireApiAuth } = require('../middleware/auth');
 const Wallet = require('../models/Wallet');
 const Transaction = require('../models/Transaction');
 const { deleteReceiptByUrl } = require('../utils/cloudinary');
+const { RESERVED_WALLET_SLUGS, toWalletSlug } = require('../utils/wallet');
 
 const MAX_WALLETS = 8;
 
@@ -46,34 +47,9 @@ const DEFAULT_WALLETS = [
   }
 ];
 
-const RESERVED_SLUGS = new Set([
-  'home',
-  'overview',
-  'all',
-  'personal',
-  'business',
-  'travel',
-  'investment',
-  'sign-in',
-  'sign-up',
-  'api'
-]);
-
 const sanitizeLabel = (str) => {
   if (typeof str !== 'string') return '';
   return str.trim().replace(/[<>"]/g, '').substring(0, 40);
-};
-
-const toSlug = (str) => {
-  if (typeof str !== 'string') return '';
-  return str
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-    .substring(0, 40);
 };
 
 const formatWallet = (w) => ({
@@ -103,11 +79,24 @@ const ensureUserWallets = async (userId) => {
     };
   });
 
-  // Also register any pre-existing custom wallets found in this user's transactions
-  const existingTxWallets = await Transaction.distinct('wallet', { userId });
+  // Register any legacy custom wallets from existing transactions without exceeding MAX_WALLETS
+  const [existingWallets, existingTxWallets] = await Promise.all([
+    Wallet.find({ userId }).select('slug').lean(),
+    Transaction.distinct('wallet', { userId })
+  ]);
+
+  const knownSlugs = new Set(existingWallets.map((w) => w.slug));
+  DEFAULT_WALLETS.forEach((w) => knownSlugs.add(w.slug));
+  let remainingSlots = Math.max(0, MAX_WALLETS - knownSlugs.size);
+
   existingTxWallets.forEach((rawWallet) => {
-    const slug = toSlug(rawWallet);
-    if (!slug || RESERVED_SLUGS.has(slug)) return;
+    if (remainingSlots <= 0) return;
+    const slug = toWalletSlug(rawWallet);
+    if (!slug || RESERVED_WALLET_SLUGS.has(slug) || knownSlugs.has(slug)) return;
+
+    knownSlugs.add(slug);
+    remainingSlots -= 1;
+
     ops.push({
       updateOne: {
         filter: { userId, slug },
@@ -166,12 +155,12 @@ router.post('/', requireApiAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Please provide a wallet name.' });
     }
 
-    const slug = toSlug(label);
+    const slug = toWalletSlug(label);
     if (!slug) {
       return res.status(400).json({ success: false, error: 'Wallet name must contain letters or numbers.' });
     }
 
-    if (RESERVED_SLUGS.has(slug)) {
+    if (RESERVED_WALLET_SLUGS.has(slug)) {
       return res.status(400).json({ success: false, error: 'This wallet name is reserved. Please choose another.' });
     }
 
@@ -215,7 +204,7 @@ router.post('/', requireApiAuth, async (req, res) => {
 router.put('/:slug', requireApiAuth, async (req, res) => {
   try {
     const userId = req.userId;
-    const slug = toSlug(req.params.slug);
+    const slug = toWalletSlug(req.params.slug);
     const label = sanitizeLabel(req.body.name || req.body.label);
 
     if (!label) {
@@ -249,7 +238,7 @@ router.put('/:slug', requireApiAuth, async (req, res) => {
 router.delete('/:slug', requireApiAuth, async (req, res) => {
   try {
     const userId = req.userId;
-    const slug = toSlug(req.params.slug);
+    const slug = toWalletSlug(req.params.slug);
 
     const wallet = await Wallet.findOne({ userId, slug });
     if (!wallet) {
@@ -270,7 +259,7 @@ router.delete('/:slug', requireApiAuth, async (req, res) => {
     await wallet.deleteOne();
 
     if (receiptDocs.length > 0) {
-      await Promise.allSettled(receiptDocs.map((doc) => deleteReceiptByUrl(doc.imageUrl)));
+      await Promise.allSettled(receiptDocs.map((doc) => deleteReceiptByUrl(doc.imageUrl, userId)));
     }
 
     return res.status(200).json({
