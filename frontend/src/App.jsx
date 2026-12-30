@@ -1,18 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, useParams, Outlet, Navigate } from 'react-router-dom';
 import { SignIn, SignUp } from '@clerk/clerk-react';
 import { Loader } from 'lucide-react';
 
-// Import your existing components
+// Core layout & landing page (loaded immediately)
 import Sidebar from "./components/layout/Sidebar";
 import Header from "./components/layout/Header";
 import Footer from "./components/layout/Footer";
 import CurrencyModal from "./components/common/CurrencyModal";
-import QuickGuideModal from "./components/common/QuickGuideModal";
 import Dashboard from './pages/Dashboard';
-import InvestmentDetails from './pages/InvestmentDetails';
 import { WalletProvider, useWallets } from './context/WalletContext';
 import { CurrencyProvider } from './context/CurrencyContext';
+
+// Lazy-loaded pages & modals (split out of the initial JS bundle)
+const InvestmentDetails = lazy(() => import('./pages/InvestmentDetails'));
+const QuickGuideModal = lazy(() => import('./components/common/QuickGuideModal'));
+
+const PageLoader = ({ label = 'Loading...' }) => (
+  <div className="flex h-[calc(100vh-100px)] items-center justify-center w-full">
+    <div className="flex flex-col items-center gap-4">
+      <Loader className="animate-spin text-emerald-400" size={40} />
+      <p className="text-slate-400 animate-pulse text-sm">{label}</p>
+    </div>
+  </div>
+);
 
 // --- 1. HELPER COMPONENTS ---
 
@@ -27,14 +38,7 @@ const WalletWrapper = () => {
   }
 
   if (walletsLoading) {
-    return (
-      <div className="flex h-[calc(100vh-100px)] items-center justify-center w-full">
-        <div className="flex flex-col items-center gap-4">
-          <Loader className="animate-spin text-emerald-400" size={40} />
-          <p className="text-slate-500 animate-pulse text-sm">Loading Wallet...</p>
-        </div>
-      </div>
-    );
+    return <PageLoader label="Loading Wallet..." />;
   }
 
   const matchedWallet = wallets.find((w) => w.id === normalized);
@@ -108,8 +112,12 @@ const Layout = () => {
         <Footer />
       </div>
 
-      {/* QUICK GUIDE MODAL */}
-      <QuickGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
+      {/* QUICK GUIDE MODAL (only downloads when opened) */}
+      {isGuideOpen && (
+        <Suspense fallback={null}>
+          <QuickGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 };
@@ -129,7 +137,14 @@ function App() {
             <Route element={<Layout />}>
               <Route path="/" element={<Dashboard walletType="home" />} />
               <Route path="/:walletId" element={<WalletWrapper />} />
-              <Route path="/investment/:id" element={<InvestmentDetails />} />
+              <Route
+                path="/investment/:id"
+                element={
+                  <Suspense fallback={<PageLoader label="Loading Investment..." />}>
+                    <InvestmentDetails />
+                  </Suspense>
+                }
+              />
             </Route>
 
             {/* Fallback */}

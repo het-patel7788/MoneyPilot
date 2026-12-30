@@ -213,21 +213,20 @@ const WalletAnalyticsCard = ({ transactions = [], walletBreakdowns = [], isSigne
     });
 
     const sortedKeys = Array.from(buckets.values()).sort((a, b) => a.key.localeCompare(b.key));
-    let runningA = 0;
-    let runningB = 0;
-
-    const cumulative = sortedKeys.map((b) => {
-      runningA = roundMoney(runningA + b.deltaA);
-      runningB = roundMoney(runningB + b.deltaB);
-      return {
+    const cumulative = sortedKeys.reduce((acc, b) => {
+      const prev = acc[acc.length - 1];
+      const nextA = roundMoney((prev ? prev.valA : 0) + b.deltaA);
+      const nextB = roundMoney((prev ? prev.valB : 0) + b.deltaB);
+      acc.push({
         key: b.key,
         label: b.label,
-        valA: runningA,
-        valB: runningB,
+        valA: nextA,
+        valB: nextB,
         hasTxA: b.hasTxA,
         hasTxB: b.hasTxB
-      };
-    });
+      });
+      return acc;
+    }, []);
 
     const linePoints =
       cumulative.length === 1
@@ -346,8 +345,9 @@ const WalletAnalyticsCard = ({ transactions = [], walletBreakdowns = [], isSigne
               type="button"
               onClick={() => switchChartType('line')}
               title="Line chart"
+              aria-label="Line chart"
               className={`p-1.5 rounded-md transition-all ${
-                chartType === 'line' ? 'bg-white/10 text-white' : 'text-slate-500 hover:text-slate-300'
+                chartType === 'line' ? 'bg-white/10 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <Activity size={14} />
@@ -356,8 +356,9 @@ const WalletAnalyticsCard = ({ transactions = [], walletBreakdowns = [], isSigne
               type="button"
               onClick={() => switchChartType('bar')}
               title="Bar chart"
+              aria-label="Bar chart"
               className={`p-1.5 rounded-md transition-all ${
-                chartType === 'bar' ? 'bg-white/10 text-white' : 'text-slate-500 hover:text-slate-300'
+                chartType === 'bar' ? 'bg-white/10 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <BarChart3 size={14} />
@@ -369,6 +370,7 @@ const WalletAnalyticsCard = ({ transactions = [], walletBreakdowns = [], isSigne
         <div className="flex items-center justify-between sm:justify-end gap-2">
           {tab === 'flow' ? (
             <select
+              aria-label="Filter analytics by wallet"
               value={selectedScope}
               onChange={(e) => { setSelectedScope(e.target.value); setActiveIdx(null); }}
               className="w-full sm:w-auto bg-slate-900/80 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-200 outline-none focus:border-emerald-500/50 cursor-pointer sm:max-w-[145px] [&>option]:bg-slate-900"
@@ -381,6 +383,7 @@ const WalletAnalyticsCard = ({ transactions = [], walletBreakdowns = [], isSigne
           ) : (
             <div className="flex items-center gap-1.5 w-full sm:w-auto">
               <select
+                aria-label="First wallet to compare"
                 value={walletA?.id || ''}
                 onChange={(e) => { setWalletAId(e.target.value); setActiveIdx(null); }}
                 className="flex-1 sm:flex-none bg-slate-900/80 border border-white/10 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-200 outline-none focus:border-indigo-500/50 cursor-pointer sm:max-w-[110px] [&>option]:bg-slate-900"
@@ -389,8 +392,9 @@ const WalletAnalyticsCard = ({ transactions = [], walletBreakdowns = [], isSigne
                   <option key={w.id} value={w.id}>{w.label}</option>
                 ))}
               </select>
-              <span className="text-[11px] text-slate-500 font-bold shrink-0">vs</span>
+              <span className="text-[11px] text-slate-400 font-bold shrink-0">vs</span>
               <select
+                aria-label="Second wallet to compare"
                 value={walletB?.id || ''}
                 onChange={(e) => { setWalletBId(e.target.value); setActiveIdx(null); }}
                 className="flex-1 sm:flex-none bg-slate-900/80 border border-white/10 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-200 outline-none focus:border-indigo-500/50 cursor-pointer sm:max-w-[110px] [&>option]:bg-slate-900"
@@ -409,7 +413,7 @@ const WalletAnalyticsCard = ({ transactions = [], walletBreakdowns = [], isSigne
               onClick={() => switchChartType('line')}
               title="Line chart (transaction timeline)"
               className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold transition-all ${
-                chartType === 'line' ? 'bg-white/10 text-white' : 'text-slate-500 hover:text-slate-300'
+                chartType === 'line' ? 'bg-white/10 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <Activity size={12} /> Line
@@ -419,7 +423,7 @@ const WalletAnalyticsCard = ({ transactions = [], walletBreakdowns = [], isSigne
               onClick={() => switchChartType('bar')}
               title="Bar chart"
               className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold transition-all ${
-                chartType === 'bar' ? 'bg-white/10 text-white' : 'text-slate-500 hover:text-slate-300'
+                chartType === 'bar' ? 'bg-white/10 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <BarChart3 size={12} /> Bar

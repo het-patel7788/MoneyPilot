@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { useLocation, Link, useNavigate, useOutletContext } from 'react-router-dom';
 import { useAuth } from "@clerk/clerk-react";
 import useAxios from '../api/axios';
@@ -26,13 +26,14 @@ import {
   Sparkles
 } from 'lucide-react';
 import TransactionList from '../components/transactions/TransactionList';
-import AddTransactionModal from '../components/transactions/AddTransactionModal';
-import InvestmentView from '../components/investments/InvestmentView';
 import WalletAnalyticsCard from '../components/analytics/WalletAnalyticsCard';
 import { buildCombinedLedger, formatMonthLabel, roundMoney } from '../utils/ledgerHelpers';
 import { useCurrency } from '../context/CurrencyContext';
 import { useWallets } from '../context/WalletContext';
 import { generateLedgerTxt, downloadTxtFile } from '../utils/exportTxt';
+
+const AddTransactionModal = lazy(() => import('../components/transactions/AddTransactionModal'));
+const InvestmentView = lazy(() => import('../components/investments/InvestmentView'));
 
 const WALLET_ICON_MAP = { User, Briefcase, Plane, Wallet };
 
@@ -355,7 +356,7 @@ const Dashboard = ({ walletType, walletLabel }) => {
       <div className="flex h-[calc(100vh-100px)] items-center justify-center w-full">
         <div className="flex flex-col items-center gap-4">
           <Loader className="animate-spin text-emerald-400" size={40} />
-          <p className="text-slate-500 animate-pulse text-sm">Loading Data...</p>
+          <p className="text-slate-400 animate-pulse text-sm">Loading Data...</p>
         </div>
       </div>
     );
@@ -399,7 +400,7 @@ const Dashboard = ({ walletType, walletLabel }) => {
           <h1 className="text-3xl md:text-4xl font-bold mb-1.5 text-white">
             {displayWalletName} <span className={currentTheme.color}>Dashboard</span>
           </h1>
-          <p className={`text-gray-400 text-sm md:text-base ${!isHome && activeView !== 'dashboard' ? 'hidden md:block' : ''}`}>
+          <p className={`text-slate-400 text-sm md:text-base ${!isHome && activeView !== 'dashboard' ? 'hidden md:block' : ''}`}>
             {isHome
               ? 'Combined net worth across all wallets — pick any wallet below to manage transactions.'
               : `Welcome to your ${displayWalletName.toLowerCase()} command center.`}
@@ -519,9 +520,9 @@ const Dashboard = ({ walletType, walletLabel }) => {
               {/* NET WORTH CARD (5 COLS) */}
               <div className="lg:col-span-5 p-5 md:p-6 rounded-2xl bg-[#1e293b] border border-white/5 shadow-xl flex flex-col justify-between gap-6">
                 <div>
-                  <h3 className="text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                  <h2 className="text-slate-400 text-xs font-semibold uppercase tracking-wider">
                     {currentTheme.text}
-                  </h3>
+                  </h2>
                   <p className={`text-4xl md:text-5xl font-bold mt-2.5 ${currentTheme.color} drop-shadow-[0_0_15px_rgba(255,255,255,0.1)]`}>
                     {formatMoney(netWorth, { spaced: true })}
                   </p>
@@ -558,7 +559,7 @@ const Dashboard = ({ walletType, walletLabel }) => {
               <div className="flex flex-col md:flex-row gap-4 md:gap-6 items-stretch">
                 <div className="flex-1 p-6 md:p-8 rounded-2xl bg-[#1e293b] border border-white/5 shadow-xl flex flex-col justify-between gap-6">
                   <div>
-                    <h3 className="text-slate-400 text-xs md:text-sm font-medium uppercase tracking-wider">{currentTheme.text}</h3>
+                    <h2 className="text-slate-400 text-xs md:text-sm font-medium uppercase tracking-wider">{currentTheme.text}</h2>
                     <p className={`text-4xl md:text-5xl font-bold mt-2 ${currentTheme.color} drop-shadow-[0_0_15px_rgba(255,255,255,0.1)]`}>
                       {formatMoney(netWorth, { spaced: true })}
                     </p>
@@ -574,8 +575,8 @@ const Dashboard = ({ walletType, walletLabel }) => {
                     <Plus size={24} className="md:w-8 md:h-8" />
                   </div>
                   <div className="text-left md:text-center">
-                    <h3 className="text-emerald-400 font-bold text-base md:text-lg group-hover:text-emerald-300">Add Transaction</h3>
-                    <p className="text-slate-500 text-xs md:text-sm mt-0.5 md:mt-1 hidden xs:block">Income, Expense, or Investment</p>
+                    <h2 className="text-emerald-400 font-bold text-base md:text-lg group-hover:text-emerald-300">Add Transaction</h2>
+                    <p className="text-slate-400 text-xs md:text-sm mt-0.5 md:mt-1 hidden xs:block">Income, Expense, or Investment</p>
                   </div>
                 </div>
               </div>
@@ -607,13 +608,13 @@ const Dashboard = ({ walletType, walletLabel }) => {
                   </div>
                 ) : (
                   <div className="p-8 rounded-2xl bg-slate-900/40 border border-white/5 border-dashed flex flex-col items-center justify-center text-center gap-2">
-                    <div className="p-2.5 rounded-xl bg-slate-800/80 text-slate-500">
+                    <div className="p-2.5 rounded-xl bg-slate-800/80 text-slate-400">
                       <History size={18} />
                     </div>
                     <p className="text-sm font-medium text-slate-300">
                       No activity in {displayWalletName} yet
                     </p>
-                    <p className="text-xs text-slate-500 max-w-xs">
+                    <p className="text-xs text-slate-400 max-w-xs">
                       Tap Add Transaction above to log your first income, expense, or investment.
                     </p>
                   </div>
@@ -629,7 +630,7 @@ const Dashboard = ({ walletType, walletLabel }) => {
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                   Your Wallets
                 </h2>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-slate-400">
                   {walletBreakdowns.length} Wallets
                 </span>
               </div>
@@ -652,7 +653,7 @@ const Dashboard = ({ walletType, walletLabel }) => {
                             {w.label}
                           </span>
                         </div>
-                        <ArrowRight size={15} className="text-slate-600 group-hover:text-slate-300 group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight size={15} className="text-slate-500 group-hover:text-slate-300 group-hover:translate-x-0.5 transition-all shrink-0" />
                       </div>
 
                       <div>
@@ -677,14 +678,15 @@ const Dashboard = ({ walletType, walletLabel }) => {
       {activeView === 'history' && (
         <div className="w-full pb-20">
           <div className="flex flex-col md:flex-row items-center justify-between mb-5 gap-4">
-            <h3 className="text-xl font-bold text-slate-200 self-start md:self-center">Transaction Ledger</h3>
+            <h2 className="text-xl font-bold text-slate-200 self-start md:self-center">Transaction Ledger</h2>
 
             {/* FILTERS */}
             <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3 w-full md:w-auto">
               <div className="relative group w-full md:w-auto">
-                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-emerald-400 transition-colors" />
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-emerald-400 transition-colors" />
                 <input
                   type="text"
+                  aria-label="Search transactions"
                   placeholder="Search..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
@@ -694,8 +696,9 @@ const Dashboard = ({ walletType, walletLabel }) => {
 
               <div className="flex flex-wrap gap-2 w-full md:w-auto">
                 <div className="relative group flex-1 md:flex-none">
-                  <Filter size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-emerald-400 transition-colors" />
+                  <Filter size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-emerald-400 transition-colors" />
                   <select
+                    aria-label="Filter transactions by type or month"
                     value={activeFilter}
                     onChange={(e) => setActiveFilter(e.target.value)}
                     className="bg-slate-900 border border-white/10 rounded-full pl-10 pr-8 py-2 text-sm text-white focus:outline-none focus:border-emerald-500/50 appearance-none cursor-pointer hover:bg-slate-800 transition-all w-full md:w-auto"
@@ -738,13 +741,13 @@ const Dashboard = ({ walletType, walletLabel }) => {
           <div className="flex md:hidden bg-slate-900/50 p-1 rounded-xl mb-4 border border-white/5">
             <button
               onClick={() => setMobileListTab('income')}
-              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all ${mobileListTab === 'income' ? 'bg-emerald-500/20 text-emerald-400 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all ${mobileListTab === 'income' ? 'bg-emerald-500/20 text-emerald-400 shadow-sm' : 'text-slate-400 hover:text-slate-200'}`}
             >
               <TrendingUp size={16} /> Money In
             </button>
             <button
               onClick={() => setMobileListTab('expense')}
-              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all ${mobileListTab === 'expense' ? 'bg-red-500/20 text-red-400 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all ${mobileListTab === 'expense' ? 'bg-red-500/20 text-red-400 shadow-sm' : 'text-slate-400 hover:text-slate-200'}`}
             >
               <TrendingDown size={16} /> Money Out
             </button>
@@ -754,20 +757,20 @@ const Dashboard = ({ walletType, walletLabel }) => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* INCOME / PROFIT COLUMN */}
             <div className={`bg-slate-900/50 p-4 md:p-6 rounded-2xl border border-emerald-500/20 ${mobileListTab === 'expense' ? 'hidden md:block' : 'block'}`}>
-              <h4 className="text-emerald-400 font-bold mb-4 uppercase tracking-wider text-xs flex items-center gap-2">
+              <h3 className="text-emerald-400 font-bold mb-4 uppercase tracking-wider text-xs flex items-center gap-2">
                 <div className="w-2 h-2 rounded-full bg-emerald-500"></div> Money In (Income / Profit)
-              </h4>
+              </h3>
               <TransactionList transactions={moneyIn} onDelete={handleDeleteTransaction} onEdit={handleEdit} />
-              {moneyIn.length === 0 && <p className="text-slate-500 text-sm text-center py-4">No matching income found.</p>}
+              {moneyIn.length === 0 && <p className="text-slate-400 text-sm text-center py-4">No matching income found.</p>}
             </div>
 
             {/* EXPENSE / LOSS / DEPLOYED COLUMN */}
             <div className={`bg-slate-900/50 p-4 md:p-6 rounded-2xl border border-red-500/20 ${mobileListTab === 'income' ? 'hidden md:block' : 'block'}`}>
-              <h4 className="text-red-400 font-bold mb-4 uppercase tracking-wider text-xs flex items-center gap-2">
+              <h3 className="text-red-400 font-bold mb-4 uppercase tracking-wider text-xs flex items-center gap-2">
                 <div className="w-2 h-2 rounded-full bg-red-500"></div> Money Out (Expense / Loss)
-              </h4>
+              </h3>
               <TransactionList transactions={expenses} onDelete={handleDeleteTransaction} onEdit={handleEdit} />
-              {expenses.length === 0 && <p className="text-slate-500 text-sm text-center py-4">No matching expenses found.</p>}
+              {expenses.length === 0 && <p className="text-slate-400 text-sm text-center py-4">No matching expenses found.</p>}
             </div>
           </div>
 
@@ -787,23 +790,35 @@ const Dashboard = ({ walletType, walletLabel }) => {
 
       {/* VIEW 3: INVESTMENTS (Individual wallets only) */}
       {activeView === 'investments' && (
-        <InvestmentView transactions={transactions} walletType={normalizedRouteWallet} onRefresh={fetchStats} />
+        <Suspense
+          fallback={
+            <div className="flex py-20 items-center justify-center">
+              <Loader className="animate-spin text-purple-400" size={32} />
+            </div>
+          }
+        >
+          <InvestmentView transactions={transactions} walletType={normalizedRouteWallet} onRefresh={fetchStats} />
+        </Suspense>
       )}
 
       {/* VIEW 4: NOTES (Individual wallets only) */}
       {activeView === 'notes' && (
         <div className="p-12 text-center rounded-2xl bg-slate-800/30 border border-white/5 border-dashed max-w-2xl mx-auto mt-10">
-          <p className="text-gray-500">Notes module coming soon...</p>
+          <p className="text-slate-400">Notes module coming soon...</p>
         </div>
       )}
 
-      <AddTransactionModal
-        isOpen={isModalOpen}
-        onClose={() => { setIsModalOpen(false); setEditTransaction(null); }}
-        onSuccess={handleTransactionSuccess}
-        activeWallet={normalizedRouteWallet}
-        editData={editTransaction}
-      />
+      {isModalOpen && (
+        <Suspense fallback={null}>
+          <AddTransactionModal
+            isOpen={isModalOpen}
+            onClose={() => { setIsModalOpen(false); setEditTransaction(null); }}
+            onSuccess={handleTransactionSuccess}
+            activeWallet={normalizedRouteWallet}
+            editData={editTransaction}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
